@@ -23,6 +23,7 @@ Following user review of the initial prototype, LastRep (formerly Fitboy) was st
 - [x] Rebranded app from Fitboy to **LastRep** (`lastrep_db`, `lastrep-data.json`, PWA manifest, UI copy, and docs)
 - [x] Created custom **LastRep** brand logo & favicon set (`public/icons/icon-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon-32.png`, `icon.svg`) and wired `<LastRepLogo />` into the Train header and Onboarding screen
 - [x] Added GitHub Pages subpath PWA configuration (`VITE_BASE_PATH` in `vite.config.ts`, relative icon/manifest URLs) and automated Node 24 deploy workflow (`.github/workflows/deploy.yml`) — live at `https://dekker.de/lastrep`
+- [x] Added full CI/QA/security pipeline: ESLint 9 (`eslint.config.js`), TypeScript `typecheck`, `npm audit --omit=dev --audit-level=high`, secret-pattern check, PR Dependency Review (`.github/workflows/ci.yml`), CodeQL SAST (`.github/workflows/codeql.yml`), and weekly Dependabot updates (`.github/dependabot.yml`)
 - [x] Updated Gemini Vision client (`src/services/geminiVision.ts`) to use `gemini-flash-latest` with automatic fallback (`gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash-lite-latest`) on `404`/`429`/`500`/`503` + 1-tap Retry button
 - [x] Updated `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, and `README.md`
 

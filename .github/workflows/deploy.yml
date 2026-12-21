@@ -30,8 +30,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Typecheck (TypeScript)
+        run: npm run typecheck
+
+      - name: Unit Tests (Vitest)
         run: npm test
+
+      - name: Security Audit (Runtime Dependencies)
+        run: npm run audit:prod
+
+      - name: Check for accidentally committed secrets
+        run: |
+          if grep -rnE "AIza[0-9A-Za-z_-]{35}" src/ public/ index.html docs/ README.md; then
+            echo "::error::Potential Google/Gemini API key found in tracked files!"
+            exit 1
+          fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v6

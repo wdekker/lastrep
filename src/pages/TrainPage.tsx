@@ -124,12 +124,10 @@ export function TrainPage({
   onUpsertMachine,
   onOpenSettings,
 }: TrainPageProps) {
-  const [selectedDay, setSelectedDay] = useState<WorkoutDay>(
-    profile.nextWorkoutDay,
-  );
-  useEffect(() => {
-    setSelectedDay(profile.nextWorkoutDay);
-  }, [profile.nextWorkoutDay]);
+  const [manualDayOverride, setManualDayOverride] =
+    useState<WorkoutDay | null>(null);
+  const selectedDay = manualDayOverride ?? profile.nextWorkoutDay;
+  const setSelectedDay = (day: WorkoutDay) => setManualDayOverride(day);
 
   // Live 1s clock tick while training is active
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -161,15 +159,20 @@ export function TrainPage({
   const [editSetup, setEditSetup] = useState('');
   const [editStep, setEditStep] = useState(5);
 
-  // Active set input state
-  const [weight, setWeight] = useState<number>(20);
-  const [reps, setReps] = useState<number>(10);
+  // Active set input state (scoped by exerciseId so switching machines resets cleanly)
+  const [weightDraft, setWeightDraft] = useState<{
+    exId: string;
+    value: number;
+  } | null>(null);
+  const [repsDraft, setRepsDraft] = useState<{
+    exId: string;
+    value: number;
+  } | null>(null);
   const [effort, setEffort] = useState<EffortLevel>('solid');
   const [painLevel, setPainLevel] = useState<PainLevel>('none');
   const [painJoint, setPainJoint] = useState<JointArea>('elbow');
   const [showDetails, setShowDetails] = useState(false);
-  const [restStartMs, setRestStartMs] = useState<number | null>(null);
-  const [restVibrated, setRestVibrated] = useState(false);
+  const vibratedRestKeyRef = useRef<number | null>(null);
 
   const activeMachines = useMemo(
     () => machines.filter((m) => !m.archived),
@@ -200,47 +203,66 @@ export function TrainPage({
     });
   }, [activeWorkout, currentMachine, completedWorkouts, machines, profile]);
 
-  // Whenever the focused exercise changes, seed the weight/reps steppers with Coach Target
-  useEffect(() => {
-    if (!currentExercise) return;
-    const lastSet = currentExercise.sets[currentExercise.sets.length - 1];
-    if (lastSet) {
-      setWeight(lastSet.weight);
-      setReps(lastSet.reps);
-      setRestStartMs(Date.parse(lastSet.loggedAt) || null);
-    } else if (recommendation) {
-      setWeight(recommendation.targetWeight);
-      setReps(recommendation.targetMinReps);
-      setRestStartMs(null);
-    } else if (currentMachine) {
-      setWeight(currentMachine.defaultWeight ?? 20);
-      setReps(currentMachine.minReps);
-      setRestStartMs(null);
-    }
-    setEffort('solid');
-    setPainLevel('none');
-    setShowDetails(false);
-    setEditingCurrentMachine(false);
-    setRestVibrated(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentExercise?.id]);
+  const lastWorkingSetOnCurrent = currentExercise
+    ? [...currentExercise.sets].reverse().find((s) => !s.isWarmup)
+    : undefined;
+  const lastAnySetOnCurrent = currentExercise
+    ? currentExercise.sets[currentExercise.sets.length - 1]
+    : undefined;
 
-  // Gentle vibration once target rest time is reached
+  const defaultWeight =
+    lastAnySetOnCurrent?.weight ??
+    recommendation?.targetWeight ??
+    currentMachine?.defaultWeight ??
+    20;
+  const defaultReps =
+    lastAnySetOnCurrent?.reps ??
+    recommendation?.targetMinReps ??
+    currentMachine?.minReps ??
+    10;
+
+  const weight =
+    currentExercise && weightDraft?.exId === currentExercise.id
+      ? weightDraft.value
+      : defaultWeight;
+  const reps =
+    currentExercise && repsDraft?.exId === currentExercise.id
+      ? repsDraft.value
+      : defaultReps;
+
+  const setWeight = (next: number | ((prev: number) => number)) => {
+    if (!currentExercise) return;
+    const val = typeof next === 'function' ? next(weight) : next;
+    setWeightDraft({ exId: currentExercise.id, value: val });
+  };
+
+  const setReps = (next: number | ((prev: number) => number)) => {
+    if (!currentExercise) return;
+    const val = typeof next === 'function' ? next(reps) : next;
+    setRepsDraft({ exId: currentExercise.id, value: val });
+  };
+
+  // Derive rest timer start directly from the last working set timestamp
+  const restStartMs = lastWorkingSetOnCurrent
+    ? Date.parse(lastWorkingSetOnCurrent.loggedAt) || null
+    : null;
   const restElapsedSec = restStartMs
     ? Math.max(0, Math.floor((nowMs - restStartMs) / 1000))
     : 0;
+
+  // Gentle vibration once target rest time is reached
   useEffect(() => {
     if (
       restStartMs &&
-      !restVibrated &&
+      vibratedRestKeyRef.current !== restStartMs &&
       restElapsedSec >= profile.defaultRestSeconds
     ) {
-      setRestVibrated(true);
+      vibratedRestKeyRef.current = restStartMs;
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate([120, 80, 120]);
       }
     }
-  }, [restStartMs, restVibrated, restElapsedSec, profile.defaultRestSeconds]);
+  }, [restStartMs, restElapsedSec, profile.defaultRestSeconds]);
 
   const sessionStats = useMemo(
     () => (activeWorkout ? computeSessionStats(activeWorkout, nowMs) : null),
@@ -290,14 +312,20 @@ export function TrainPage({
     });
 
     if (detectedWeight != null && detectedWeight > 0) {
-      setWeight(detectedWeight);
+      setWeightDraft({ exId: newExercise.id, value: detectedWeight });
+    } else {
+      setWeightDraft(null);
     }
+    setRepsDraft(null);
+    setEffort('solid');
+    setPainLevel('none');
+    setShowDetails(false);
+    setEditingCurrentMachine(false);
     setPendingPhotoThumb(null);
     setPendingAiImage(null);
     setManualMode(false);
     setManualMachineName('');
     setIdentifyError('');
-    setRestStartMs(null);
     if (bannerText) {
       setAiBanner({ text: bannerText, isNew });
     }
@@ -531,8 +559,7 @@ export function TrainPage({
 
     if (!isWarmup) {
       setPainLevel('none');
-      setRestStartMs(Date.now());
-      setRestVibrated(false);
+      setNowMs(Date.now());
     }
   };
 
@@ -703,7 +730,10 @@ export function TrainPage({
 
           <button
             type="button"
-            onClick={() => onStartTraining(selectedDay, false)}
+            onClick={() => {
+              setManualDayOverride(null);
+              onStartTraining(selectedDay, false);
+            }}
             className="mt-6 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg transition active:scale-[0.98]"
           >
             <Play className="h-5 w-5 fill-current" />

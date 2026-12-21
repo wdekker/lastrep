@@ -12,12 +12,18 @@ import { TrainPage } from './pages/TrainPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import type {
+  CheckIn,
   Gym,
   Machine,
   UserProfile,
   WorkoutDay,
   WorkoutSession,
 } from './types/models';
+
+const EMPTY_GYMS: Gym[] = [];
+const EMPTY_MACHINES: Machine[] = [];
+const EMPTY_WORKOUTS: WorkoutSession[] = [];
+const EMPTY_CHECKINS: CheckIn[] = [];
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -36,10 +42,10 @@ export default function App() {
   }, []);
 
   const profile = useLiveQuery(() => db.profile.get('default'), []);
-  const gyms = useLiveQuery(() => db.gyms.toArray(), []) ?? [];
-  const machines = useLiveQuery(() => db.machines.toArray(), []) ?? [];
-  const workouts = useLiveQuery(() => db.workouts.toArray(), []) ?? [];
-  const checkIns = useLiveQuery(() => db.checkIns.toArray(), []) ?? [];
+  const gyms = useLiveQuery(() => db.gyms.toArray(), [], EMPTY_GYMS);
+  const machines = useLiveQuery(() => db.machines.toArray(), [], EMPTY_MACHINES);
+  const workouts = useLiveQuery(() => db.workouts.toArray(), [], EMPTY_WORKOUTS);
+  const checkIns = useLiveQuery(() => db.checkIns.toArray(), [], EMPTY_CHECKINS);
 
   // Apply theme to <html>
   useEffect(() => {

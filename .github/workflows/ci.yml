@@ -1,0 +1,66 @@
+name: CI — Code QA, Tests & Security
+
+on:
+  pull_request:
+    branches: ['main']
+  push:
+    branches-ignore: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  qa:
+    name: Lint, Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Typecheck (TypeScript)
+        run: npm run typecheck
+
+      - name: Unit Tests (Vitest)
+        run: npm test
+
+      - name: Security Audit (Runtime Dependencies)
+        run: npm run audit:prod
+
+      - name: Check for accidentally committed secrets
+        run: |
+          if grep -rnE "AIza[0-9A-Za-z_-]{35}" src/ public/ index.html docs/ README.md; then
+            echo "::error::Potential Google/Gemini API key found in tracked files!"
+            exit 1
+          fi
+
+      - name: Production Build Verification
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: npm run build
+
+  dependency-review:
+    name: PR Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
