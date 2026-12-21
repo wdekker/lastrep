@@ -1,0 +1,613 @@
+import { useRef, useState } from 'react';
+import {
+  Check,
+  Cloud,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  MapPin,
+  Moon,
+  RefreshCw,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { db } from '../db/database';
+import { ensureInitialData, resetSeedCache } from '../db/seed';
+import {
+  JOINT_AREA_LABELS,
+  type Gym,
+  type JointArea,
+  type ThemePreference,
+  type UserProfile,
+  type WeightUnit,
+} from '../types/models';
+import {
+  getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
+} from '../services/geminiVision';
+import {
+  exportDatabaseToBackup,
+  importBackupToDatabase,
+  triggerJsonDownload,
+} from '../services/fileSync';
+import {
+  clearDriveConnection,
+  getDriveSyncMeta,
+  getEffectiveGoogleClientId,
+  setStoredGoogleClientId,
+  syncWithGoogleDrive,
+} from '../services/googleDriveSync';
+import { getCurrentPosition } from '../services/location';
+
+interface SettingsPageProps {
+  profile: UserProfile;
+  gym: Gym | undefined;
+  onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
+  onUpdateGym: (gymId: string, patch: Partial<Gym>) => Promise<void>;
+}
+
+const JOINT_OPTIONS: JointArea[] = [
+  'elbow',
+  'shoulder',
+  'knee',
+  'lower_back',
+  'wrist',
+  'hip',
+  'neck',
+];
+
+export function SettingsPage({
+  profile,
+  gym,
+  onUpdateProfile,
+  onUpdateGym,
+}: SettingsPageProps) {
+  const [name, setName] = useState(profile.displayName);
+  const [gymName, setGymName] = useState(gym?.name ?? 'SportCity');
+  const [geminiKey, setGeminiKey] = useState(getStoredGeminiApiKey());
+  const [showKey, setShowKey] = useState(false);
+  const [keySavedMsg, setKeySavedMsg] = useState('');
+
+  const [googleClientId, setGoogleClientId] = useState(
+    getEffectiveGoogleClientId(),
+  );
+  const [driveMeta, setDriveMeta] = useState(getDriveSyncMeta());
+  const [syncingDrive, setSyncingDrive] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+  const [syncErr, setSyncErr] = useState('');
+
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [locMsg, setLocMsg] = useState('');
+  const [savingLoc, setSavingLoc] = useState(false);
+
+  const importRef = useRef<HTMLInputElement>(null);
+
+  const toggleJoint = async (j: JointArea) => {
+    const next = profile.jointSensitivities.includes(j)
+      ? profile.jointSensitivities.filter((x) => x !== j)
+      : [...profile.jointSensitivities, j];
+    await onUpdateProfile({ jointSensitivities: next });
+  };
+
+  const handleSaveGeminiKey = () => {
+    setStoredGeminiApiKey(geminiKey);
+    setKeySavedMsg(
+      geminiKey.trim()
+        ? 'Saved locally on this device (never exported in backups).'
+        : 'API key cleared.',
+    );
+  };
+
+  const handleExportJson = async () => {
+    const backup = await exportDatabaseToBackup();
+    triggerJsonDownload(backup);
+    setSyncMsg(
+      `Exported lastrep-data.json (${backup.data.workouts.length} workouts, ${backup.data.machines.length} machines).`,
+    );
+    setSyncErr('');
+  };
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSyncMsg('');
+    setSyncErr('');
+    try {
+      const text = await file.text();
+      const raw = JSON.parse(text);
+      const res = await importBackupToDatabase(raw, importMode);
+      setSyncMsg(
+        `${res.mode === 'merge' ? 'Merged' : 'Restored'} ${res.workoutsCount} workouts, ${res.machinesCount} machines, and ${res.checkInsCount} check-ins.`,
+      );
+    } catch (err) {
+      setSyncErr(
+        err instanceof Error ? err.message : 'Could not import backup file.',
+      );
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleDriveSync = async () => {
+    setSyncMsg('');
+    setSyncErr('');
+    setStoredGoogleClientId(googleClientId);
+    setSyncingDrive(true);
+    try {
+      const outcome = await syncWithGoogleDrive();
+      setDriveMeta(getDriveSyncMeta());
+      setSyncMsg(outcome.summary);
+    } catch (err) {
+      setSyncErr(
+        err instanceof Error ? err.message : 'Google Drive sync failed.',
+      );
+    } finally {
+      setSyncingDrive(false);
+    }
+  };
+
+  const handleSaveGymLocation = async () => {
+    if (!gym) return;
+    setSavingLoc(true);
+    setLocMsg('');
+    try {
+      const coords = await getCurrentPosition();
+      await onUpdateGym(gym.id, { lat: coords.lat, lng: coords.lng });
+      setLocMsg(
+        `Saved GPS for ${gym.name} (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}).`,
+      );
+    } catch (err) {
+      setLocMsg(
+        err instanceof Error ? err.message : 'Could not capture GPS location.',
+      );
+    } finally {
+      setSavingLoc(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 px-4 pb-28 pt-safe">
+      <header className="pt-3">
+        <h1 className="text-xl font-bold text-fg">Settings</h1>
+        <p className="text-xs text-muted">
+          Training profile, AI key, and your personal file sync
+        </p>
+      </header>
+
+      {/* Profile & Gym */}
+      <section className="space-y-3 rounded-3xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-bold text-fg">Profile & Home Gym</h2>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="block">
+            <span className="mb-1 block text-xs text-muted">Name</span>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() =>
+                onUpdateProfile({ displayName: name.trim() || 'Athlete' })
+              }
+              className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs text-muted">Gym Name</span>
+            <input
+              type="text"
+              value={gymName}
+              onChange={(e) => setGymName(e.target.value)}
+              onBlur={() =>
+                gym &&
+                onUpdateGym(gym.id, { name: gymName.trim() || 'SportCity' })
+              }
+              className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <span className="mb-1 block text-xs text-muted">Unit</span>
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-2 p-1">
+              {(['kg', 'lb'] as WeightUnit[]).map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => onUpdateProfile({ unit: u })}
+                  className={`rounded-lg py-1.5 text-xs font-bold uppercase ${
+                    profile.unit === u
+                      ? 'bg-accent text-accent-fg'
+                      : 'text-muted'
+                  }`}
+                >
+                  {u}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="mb-1 block text-xs text-muted">Goal / Wk</span>
+            <select
+              value={profile.weeklyGoal}
+              onChange={(e) =>
+                onUpdateProfile({ weeklyGoal: Number(e.target.value) })
+              }
+              className="w-full rounded-xl border border-border bg-surface-2 px-2 py-2 text-xs font-bold text-fg"
+            >
+              {[2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n}>
+                  {n}× / week
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <span className="mb-1 block text-xs text-muted">Rest Timer</span>
+            <select
+              value={profile.defaultRestSeconds}
+              onChange={(e) =>
+                onUpdateProfile({ defaultRestSeconds: Number(e.target.value) })
+              }
+              className="w-full rounded-xl border border-border bg-surface-2 px-2 py-2 text-xs font-bold text-fg"
+            >
+              {[60, 75, 90, 120, 150].map((s) => (
+                <option key={s} value={s}>
+                  {s}s
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Save Gym GPS */}
+        {gym && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface-2/60 p-3">
+            <div className="text-xs">
+              <div className="font-semibold text-fg">
+                Near-Gym Check-In Location
+              </div>
+              <div className="text-muted">
+                {gym.lat && gym.lng
+                  ? `Saved (${gym.lat.toFixed(3)}, ${gym.lng.toFixed(3)})`
+                  : 'Tap while at your gym to bookmark GPS'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveGymLocation}
+              disabled={savingLoc}
+              className="flex items-center gap-1.5 rounded-xl bg-accent/15 px-3 py-2 text-xs font-bold text-accent"
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              {savingLoc ? 'Locating…' : 'Save Here'}
+            </button>
+          </div>
+        )}
+        {locMsg && <p className="text-xs text-muted">{locMsg}</p>}
+
+        {/* Joint Sensitivities */}
+        <div>
+          <span className="mb-1.5 block text-xs text-muted">
+            Joint Sensitivities (Coach extra care)
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {JOINT_OPTIONS.map((j) => {
+              const active = profile.jointSensitivities.includes(j);
+              return (
+                <button
+                  key={j}
+                  type="button"
+                  onClick={() => toggleJoint(j)}
+                  className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                    active
+                      ? 'border-warn bg-warn/15 text-warn'
+                      : 'border-border bg-surface-2 text-muted'
+                  }`}
+                >
+                  {active && <Check className="h-3 w-3" />}
+                  {JOINT_AREA_LABELS[j]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Theme */}
+      <section className="space-y-2.5 rounded-3xl border border-border bg-surface p-4">
+        <h2 className="text-sm font-bold text-fg">Appearance</h2>
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border bg-surface-2 p-1">
+          {(
+            [
+              { id: 'dark', label: 'Dark Gym', icon: Moon },
+              { id: 'light', label: 'Light', icon: Sun },
+              { id: 'system', label: 'System', icon: RefreshCw },
+            ] as Array<{
+              id: ThemePreference;
+              label: string;
+              icon: typeof Moon;
+            }>
+          ).map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onUpdateProfile({ theme: t.id })}
+                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold ${
+                  profile.theme === t.id
+                    ? 'bg-accent text-accent-fg'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* AI Machine Recognition (BYOK Gemini) */}
+      <section className="space-y-2.5 rounded-3xl border border-border bg-surface p-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-accent" />
+          <h2 className="text-sm font-bold text-fg">
+            AI Machine Photo Recognition (BYOK)
+          </h2>
+        </div>
+        <p className="text-xs text-muted">
+          Paste your own free Google AI Studio{' '}
+          <strong>Gemini API key</strong> to automatically identify gym machines
+          from photos right from your phone. Stored locally on this device only
+          (never exported in backups).
+        </p>
+
+        <div className="space-y-2 rounded-2xl border border-border bg-surface-2/60 p-3 text-xs text-muted">
+          <div className="font-semibold text-fg">
+            How to get a free key (takes ~30 seconds):
+          </div>
+          <ol className="list-decimal space-y-1 pl-4">
+            <li>
+              Open{' '}
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-accent underline underline-offset-2"
+              >
+                Google AI Studio (API Keys)
+              </a>{' '}
+              and sign in with your Google account.
+            </li>
+            <li>
+              Click <strong className="text-fg">Create API key</strong> (create
+              or pick a project if prompted).
+            </li>
+            <li>Copy the key and paste it below.</li>
+          </ol>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-bold text-accent hover:bg-accent/20"
+          >
+            Open Google AI Studio
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <input
+              type={showKey ? 'text' : 'password'}
+              value={geminiKey}
+              onChange={(e) => setGeminiKey(e.target.value)}
+              placeholder="AIza…"
+              className="w-full rounded-xl border border-border bg-surface-2 py-2.5 pl-3 pr-10 text-xs font-mono text-fg focus:border-accent focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey((v) => !v)}
+              aria-label="Toggle API key visibility"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted"
+            >
+              {showKey ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleSaveGeminiKey}
+            className="rounded-xl bg-accent px-4 text-xs font-bold text-accent-fg"
+          >
+            Save
+          </button>
+        </div>
+        {keySavedMsg && <p className="text-xs text-success">{keySavedMsg}</p>}
+      </section>
+
+      {/* Simple File Sync & Google Drive */}
+      <section className="space-y-3 rounded-3xl border border-border bg-surface p-4">
+        <div className="flex items-center gap-2">
+          <Cloud className="h-4 w-4 text-accent" />
+          <h2 className="text-sm font-bold text-fg">
+            File Backup & Google Drive Sync
+          </h2>
+        </div>
+        <p className="text-xs text-muted">
+          Your full history fits in a single portable{' '}
+          <code className="rounded bg-surface-2 px-1 py-0.5 text-fg">
+            lastrep-data.json
+          </code>{' '}
+          file. Export manually anytime or sync straight to your own Google
+          Drive.
+        </p>
+
+        {/* Manual JSON Export / Import */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 text-xs font-bold text-fg active:scale-95"
+          >
+            <Download className="h-4 w-4 text-accent" />
+            Export JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => importRef.current?.click()}
+            className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 text-xs font-bold text-fg active:scale-95"
+          >
+            <Upload className="h-4 w-4 text-accent" />
+            Import JSON
+          </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportJson}
+            className="hidden"
+          />
+        </div>
+
+        <div className="flex items-center justify-between text-xs text-muted">
+          <span>Import mode:</span>
+          <div className="flex gap-1.5">
+            {(['merge', 'replace'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setImportMode(m)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize ${
+                  importMode === m
+                    ? 'bg-accent/15 text-accent'
+                    : 'bg-surface-2 text-muted'
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Google Drive Sync */}
+        <div className="space-y-2 rounded-2xl border border-border bg-surface-2/50 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold text-fg">Google Drive File Sync</span>
+            {driveMeta.lastSyncedAt && (
+              <span className="text-[11px] text-success">
+                Synced{' '}
+                {new Date(driveMeta.lastSyncedAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            )}
+          </div>
+
+          <label className="block">
+            <span className="mb-1 block text-[11px] text-muted">
+              Google OAuth Web Client ID (or set VITE_GOOGLE_CLIENT_ID)
+            </span>
+            <input
+              type="text"
+              value={googleClientId}
+              onChange={(e) => setGoogleClientId(e.target.value)}
+              placeholder="123456789-xxxx.apps.googleusercontent.com"
+              className="w-full rounded-xl border border-border bg-surface px-3 py-2 font-mono text-[11px] text-fg focus:border-accent focus:outline-none"
+            />
+          </label>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleDriveSync}
+              disabled={syncingDrive}
+              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-xs font-bold text-accent-fg active:scale-95 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${syncingDrive ? 'animate-spin' : ''}`}
+              />
+              {syncingDrive ? 'Syncing…' : 'Sync with Google Drive'}
+            </button>
+            {driveMeta.fileId && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearDriveConnection();
+                  setDriveMeta({});
+                  setSyncMsg('Disconnected local Drive sync metadata.');
+                }}
+                className="rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-muted"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        {syncMsg && (
+          <p className="rounded-xl bg-success/15 px-3 py-2 text-xs text-success">
+            {syncMsg}
+          </p>
+        )}
+        {syncErr && (
+          <p className="rounded-xl bg-danger/15 px-3 py-2 text-xs text-danger">
+            {syncErr}
+          </p>
+        )}
+      </section>
+
+      <div className="flex flex-col items-center gap-3 py-2">
+        <button
+          type="button"
+          onClick={async () => {
+            if (
+              !confirm(
+                'Clear all local workouts, machines, and check-ins on this device? (Export a JSON backup first if you want to keep them.)',
+              )
+            ) {
+              return;
+            }
+            await db.transaction(
+              'rw',
+              [db.profile, db.gyms, db.machines, db.workouts, db.checkIns],
+              async () => {
+                await Promise.all([
+                  db.profile.clear(),
+                  db.gyms.clear(),
+                  db.machines.clear(),
+                  db.workouts.clear(),
+                  db.checkIns.clear(),
+                ]);
+              },
+            );
+            resetSeedCache();
+            await ensureInitialData();
+            setSyncMsg('Cleared all local data and reset LastRep.');
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2 text-xs font-semibold text-danger active:scale-95"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          Reset All Local Data
+        </button>
+
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted">
+          <ShieldCheck className="h-3.5 w-3.5 text-success" />
+          <span>LastRep · 100% Client-Side PWA · Your data stays yours</span>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,1558 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Camera,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Edit3,
+  Flame,
+  ImagePlus,
+  Info,
+  Loader2,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  Timer,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  JOINT_AREA_LABELS,
+  type EffortLevel,
+  type ExerciseLog,
+  type Gym,
+  type JointArea,
+  type Machine,
+  type PainLevel,
+  type SetLog,
+  type UserProfile,
+  type WorkoutDay,
+  type WorkoutSession,
+} from '../types/models';
+import {
+  computeSessionStats,
+  getMachineRecommendation,
+  roundToStep,
+  type MachineCoachRecommendation,
+  type WeeklyCoachOverview,
+} from '../coaching/engine';
+import { compressImageFile } from '../services/imageUtils';
+import {
+  getStoredGeminiApiKey,
+  recognizeMachineFromPhoto,
+} from '../services/geminiVision';
+import { createId } from '../db/database';
+import { LastRepLogo } from '../components/LastRepLogo';
+
+interface TrainPageProps {
+  profile: UserProfile;
+  gym: Gym | undefined;
+  machines: Machine[];
+  completedWorkouts: WorkoutSession[];
+  activeWorkout: WorkoutSession | undefined;
+  overview: WeeklyCoachOverview;
+  lastFinishedSummary: {
+    workoutDay: WorkoutDay;
+    activeDurationSeconds: number;
+    totalPauseSeconds: number;
+    machinesCount: number;
+    workingSets: number;
+    avgRestSeconds: number | null;
+  } | null;
+  onDismissSummary: () => void;
+  onStartTraining: (day: WorkoutDay, isDeload: boolean) => Promise<void>;
+  onUpdateWorkout: (updated: WorkoutSession) => Promise<void>;
+  onStopTraining: (session: WorkoutSession) => Promise<void>;
+  onUpsertMachine: (machine: Machine) => Promise<void>;
+  onOpenSettings: () => void;
+}
+
+const JOINT_QUICK_LIST: JointArea[] = [
+  'elbow',
+  'shoulder',
+  'knee',
+  'lower_back',
+  'wrist',
+  'hip',
+];
+
+function formatDuration(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function coachTone(status: MachineCoachRecommendation['status']): string {
+  switch (status) {
+    case 'progress':
+      return 'border-success/40 bg-success/10 text-success';
+    case 'caution':
+      return 'border-danger/40 bg-danger/10 text-danger';
+    case 'hold':
+    case 'ramp':
+    case 'deload':
+      return 'border-warn/40 bg-warn/10 text-warn';
+    default:
+      return 'border-accent/40 bg-accent/10 text-accent';
+  }
+}
+
+export function TrainPage({
+  profile,
+  gym,
+  machines,
+  completedWorkouts,
+  activeWorkout,
+  overview,
+  lastFinishedSummary,
+  onDismissSummary,
+  onStartTraining,
+  onUpdateWorkout,
+  onStopTraining,
+  onUpsertMachine,
+  onOpenSettings,
+}: TrainPageProps) {
+  const [selectedDay, setSelectedDay] = useState<WorkoutDay>(
+    profile.nextWorkoutDay,
+  );
+  useEffect(() => {
+    setSelectedDay(profile.nextWorkoutDay);
+  }, [profile.nextWorkoutDay]);
+
+  // Live 1s clock tick while training is active
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!activeWorkout) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeWorkout]);
+
+  // Camera capture & AI identification transient state
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const [identifying, setIdentifying] = useState(false);
+  const [pendingPhotoThumb, setPendingPhotoThumb] = useState<string | null>(
+    null,
+  );
+  const [pendingAiImage, setPendingAiImage] = useState<string | null>(null);
+  const [manualMode, setManualMode] = useState(false);
+  const [manualMachineName, setManualMachineName] = useState('');
+  const [identifyError, setIdentifyError] = useState('');
+  const [aiBanner, setAiBanner] = useState<{
+    text: string;
+    isNew: boolean;
+  } | null>(null);
+
+  // Active machine inline quick-edit (name / setup note / weight step)
+  const [editingCurrentMachine, setEditingCurrentMachine] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editSetup, setEditSetup] = useState('');
+  const [editStep, setEditStep] = useState(5);
+
+  // Active set input state
+  const [weight, setWeight] = useState<number>(20);
+  const [reps, setReps] = useState<number>(10);
+  const [effort, setEffort] = useState<EffortLevel>('solid');
+  const [painLevel, setPainLevel] = useState<PainLevel>('none');
+  const [painJoint, setPainJoint] = useState<JointArea>('elbow');
+  const [showDetails, setShowDetails] = useState(false);
+  const [restStartMs, setRestStartMs] = useState<number | null>(null);
+  const [restVibrated, setRestVibrated] = useState(false);
+
+  const activeMachines = useMemo(
+    () => machines.filter((m) => !m.archived),
+    [machines],
+  );
+  const machinesById = useMemo(
+    () => new Map(machines.map((m) => [m.id, m])),
+    [machines],
+  );
+
+  // Current focused exercise is always the latest one in the active workout
+  const currentExercise: ExerciseLog | undefined = activeWorkout
+    ? activeWorkout.exercises[activeWorkout.exercises.length - 1]
+    : undefined;
+  const currentMachine: Machine | undefined = currentExercise
+    ? machinesById.get(currentExercise.machineId)
+    : undefined;
+
+  const recommendation = useMemo(() => {
+    if (!activeWorkout || !currentMachine) return null;
+    return getMachineRecommendation({
+      machine: currentMachine,
+      workouts: completedWorkouts,
+      machines,
+      workoutDay: activeWorkout.workoutDay,
+      isDeload: activeWorkout.isDeload,
+      profile,
+    });
+  }, [activeWorkout, currentMachine, completedWorkouts, machines, profile]);
+
+  // Whenever the focused exercise changes, seed the weight/reps steppers with Coach Target
+  useEffect(() => {
+    if (!currentExercise) return;
+    const lastSet = currentExercise.sets[currentExercise.sets.length - 1];
+    if (lastSet) {
+      setWeight(lastSet.weight);
+      setReps(lastSet.reps);
+      setRestStartMs(Date.parse(lastSet.loggedAt) || null);
+    } else if (recommendation) {
+      setWeight(recommendation.targetWeight);
+      setReps(recommendation.targetMinReps);
+      setRestStartMs(null);
+    } else if (currentMachine) {
+      setWeight(currentMachine.defaultWeight ?? 20);
+      setReps(currentMachine.minReps);
+      setRestStartMs(null);
+    }
+    setEffort('solid');
+    setPainLevel('none');
+    setShowDetails(false);
+    setEditingCurrentMachine(false);
+    setRestVibrated(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentExercise?.id]);
+
+  // Gentle vibration once target rest time is reached
+  const restElapsedSec = restStartMs
+    ? Math.max(0, Math.floor((nowMs - restStartMs) / 1000))
+    : 0;
+  useEffect(() => {
+    if (
+      restStartMs &&
+      !restVibrated &&
+      restElapsedSec >= profile.defaultRestSeconds
+    ) {
+      setRestVibrated(true);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate([120, 80, 120]);
+      }
+    }
+  }, [restStartMs, restVibrated, restElapsedSec, profile.defaultRestSeconds]);
+
+  const sessionStats = useMemo(
+    () => (activeWorkout ? computeSessionStats(activeWorkout, nowMs) : null),
+    [activeWorkout, nowMs],
+  );
+
+  // Switch active session to a matched or newly created machine
+  const activateMachineInSession = async (
+    machine: Machine,
+    identifiedBy: 'ai' | 'manual',
+    detectedWeight?: number | null,
+    bannerText?: string,
+    isNew = false,
+  ) => {
+    if (!activeWorkout) return;
+    const nowIso = new Date().toISOString();
+
+    // Stamp completedAt on previous focused machine and measure transition time
+    let transitionSecondsFromPrev: number | undefined;
+    const updatedExercises = activeWorkout.exercises.map((ex, idx) => {
+      if (idx === activeWorkout.exercises.length - 1) {
+        const lastSetTime = ex.sets[ex.sets.length - 1]?.loggedAt;
+        const endIso = ex.completedAt ?? lastSetTime ?? nowIso;
+        transitionSecondsFromPrev = Math.max(
+          0,
+          Math.round((Date.parse(nowIso) - Date.parse(endIso)) / 1000),
+        );
+        return { ...ex, completedAt: endIso };
+      }
+      return ex;
+    });
+
+    const newExercise: ExerciseLog = {
+      id: createId('ex'),
+      machineId: machine.id,
+      machineNameSnapshot: machine.name,
+      identifiedBy,
+      startedAt: nowIso,
+      transitionSecondsFromPrev,
+      sets: [],
+    };
+
+    await onUpdateWorkout({
+      ...activeWorkout,
+      exercises: [...updatedExercises, newExercise],
+      updatedAt: nowIso,
+    });
+
+    if (detectedWeight != null && detectedWeight > 0) {
+      setWeight(detectedWeight);
+    }
+    setPendingPhotoThumb(null);
+    setPendingAiImage(null);
+    setManualMode(false);
+    setManualMachineName('');
+    setIdentifyError('');
+    setRestStartMs(null);
+    if (bannerText) {
+      setAiBanner({ text: bannerText, isNew });
+    }
+  };
+
+  const runAiIdentification = async (aiImg: string, thumb: string) => {
+    if (!activeWorkout) return;
+    const apiKey = getStoredGeminiApiKey();
+    if (!apiKey) {
+      setManualMode(true);
+      return;
+    }
+
+    setIdentifyError('');
+    setManualMode(false);
+    setIdentifying(true);
+    try {
+      const result = await recognizeMachineFromPhoto(
+        aiImg,
+        activeMachines,
+        apiKey,
+        profile.unit,
+      );
+
+      const nowIso = new Date().toISOString();
+
+      if (result.matchedMachineId) {
+        const matched = activeMachines.find(
+          (m) => m.id === result.matchedMachineId,
+        );
+        if (matched) {
+          const refreshed = matched.photoDataUrl
+            ? matched
+            : { ...matched, photoDataUrl: thumb, updatedAt: nowIso };
+          if (!matched.photoDataUrl) {
+            await onUpsertMachine(refreshed);
+          }
+          await activateMachineInSession(
+            refreshed,
+            'ai',
+            result.detectedWeightReading,
+            `Matched "${matched.name}" · ${result.reason}`,
+            false,
+          );
+          return;
+        }
+      }
+
+      const p = result.proposedMachine;
+      const created: Machine = {
+        id: createId('mach'),
+        gymId: gym?.id ?? activeWorkout.gymId,
+        name: p.name,
+        brand: p.brand,
+        workoutDay: p.workoutDay,
+        muscleGroups: p.muscleGroups,
+        weightType: p.weightType,
+        weightStep: p.weightStep,
+        defaultWeight:
+          result.detectedWeightReading ?? p.suggestedStartWeight,
+        minReps: p.minReps,
+        maxReps: p.maxReps,
+        targetSets: p.targetSets,
+        formCues: p.formCues,
+        photoDataUrl: thumb,
+        archived: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await onUpsertMachine(created);
+      await activateMachineInSession(
+        created,
+        'ai',
+        result.detectedWeightReading,
+        `New machine "${created.name}" · ${result.reason}`,
+        true,
+      );
+    } catch (err) {
+      setIdentifyError(
+        err instanceof Error
+          ? err.message
+          : 'Could not identify photo automatically.',
+      );
+      setManualMode(true);
+    } finally {
+      setIdentifying(false);
+    }
+  };
+
+  // Handle photo taken from camera or gallery
+  const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeWorkout) return;
+
+    setIdentifyError('');
+    setAiBanner(null);
+
+    try {
+      const [aiImg, thumb] = await Promise.all([
+        compressImageFile(file, 1024, 0.78),
+        compressImageFile(file, 480, 0.72),
+      ]);
+      setPendingPhotoThumb(thumb);
+      setPendingAiImage(aiImg);
+      await runAiIdentification(aiImg, thumb);
+    } catch {
+      setIdentifyError('Could not read that photo. Please try again.');
+    }
+  };
+
+  // Manual / offline machine selection or quick creation
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = manualMachineName.trim();
+    if (!cleaned || !activeWorkout) return;
+
+    const existing = activeMachines.find(
+      (m) => m.name.toLowerCase() === cleaned.toLowerCase(),
+    );
+    const nowIso = new Date().toISOString();
+
+    if (existing) {
+      const updated =
+        pendingPhotoThumb && !existing.photoDataUrl
+          ? { ...existing, photoDataUrl: pendingPhotoThumb, updatedAt: nowIso }
+          : existing;
+      if (updated !== existing) await onUpsertMachine(updated);
+      await activateMachineInSession(updated, 'manual');
+      return;
+    }
+
+    const created: Machine = {
+      id: createId('mach'),
+      gymId: gym?.id ?? activeWorkout.gymId,
+      name: cleaned,
+      workoutDay: activeWorkout.workoutDay,
+      muscleGroups:
+        activeWorkout.workoutDay === 'upper'
+          ? ['chest', 'back', 'shoulders']
+          : ['quads', 'hamstrings', 'glutes'],
+      weightType: 'pin_stack',
+      weightStep: 5,
+      defaultWeight: 25,
+      minReps: 8,
+      maxReps: 12,
+      targetSets: 3,
+      formCues: [
+        'Align your joints with the machine pivot before starting',
+        'Use a smooth 2-second lowering tempo',
+        'Stop immediately if you feel sharp joint pain',
+      ],
+      photoDataUrl: pendingPhotoThumb ?? undefined,
+      archived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await onUpsertMachine(created);
+    await activateMachineInSession(created, 'manual', null, undefined, true);
+  };
+
+  // Pause / Resume workout tracking
+  const handleTogglePause = async () => {
+    if (!activeWorkout) return;
+    const nowIso = new Date().toISOString();
+    const pauses = [...(activeWorkout.pauses ?? [])];
+    const openIdx = pauses.findIndex((p) => !p.resumedAt);
+
+    if (openIdx >= 0) {
+      const open = pauses[openIdx];
+      const dur = Math.max(
+        0,
+        Math.round((Date.parse(nowIso) - Date.parse(open.pausedAt)) / 1000),
+      );
+      pauses[openIdx] = {
+        ...open,
+        resumedAt: nowIso,
+        durationSeconds: dur,
+      };
+    } else {
+      pauses.push({ pausedAt: nowIso });
+    }
+
+    await onUpdateWorkout({
+      ...activeWorkout,
+      pauses,
+      updatedAt: nowIso,
+    });
+  };
+
+  // Record actual set on current machine
+  const handleRecordSet = async (isWarmup = false, wOverride?: number, rOverride?: number) => {
+    if (!activeWorkout || !currentExercise) return;
+    const nowIso = new Date().toISOString();
+    const measuredRest =
+      !isWarmup && restStartMs
+        ? Math.max(1, Math.round((Date.now() - restStartMs) / 1000))
+        : undefined;
+
+    const newSet: SetLog = {
+      id: createId('set'),
+      setNumber: currentExercise.sets.length + 1,
+      isWarmup,
+      weight: wOverride ?? weight,
+      reps: rOverride ?? reps,
+      targetWeight: isWarmup ? undefined : recommendation?.targetWeight,
+      targetReps: isWarmup ? undefined : recommendation?.targetMinReps,
+      effort: isWarmup ? 'easy' : effort,
+      painLevel: isWarmup ? 'none' : painLevel,
+      painJoint: !isWarmup && painLevel !== 'none' ? painJoint : undefined,
+      actualRestSeconds: measuredRest,
+      loggedAt: nowIso,
+    };
+
+    const updatedExercises = activeWorkout.exercises.map((ex) =>
+      ex.id === currentExercise.id
+        ? {
+            ...ex,
+            coachSummary: recommendation?.headline,
+            sets: [...ex.sets, newSet],
+          }
+        : ex,
+    );
+
+    await onUpdateWorkout({
+      ...activeWorkout,
+      exercises: updatedExercises,
+      updatedAt: nowIso,
+    });
+
+    if (!isWarmup) {
+      setPainLevel('none');
+      setRestStartMs(Date.now());
+      setRestVibrated(false);
+    }
+  };
+
+  const handleDeleteSet = async (setId: string) => {
+    if (!activeWorkout || !currentExercise) return;
+    const updatedExercises = activeWorkout.exercises.map((ex) =>
+      ex.id === currentExercise.id
+        ? { ...ex, sets: ex.sets.filter((s) => s.id !== setId) }
+        : ex,
+    );
+    await onUpdateWorkout({
+      ...activeWorkout,
+      exercises: updatedExercises,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const openInlineEdit = () => {
+    if (!currentMachine) return;
+    setEditName(currentMachine.name);
+    setEditSetup(currentMachine.setupNotes ?? '');
+    setEditStep(currentMachine.weightStep);
+    setEditingCurrentMachine(true);
+  };
+
+  const saveInlineEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentMachine || !activeWorkout || !currentExercise) return;
+    const trimmed = editName.trim() || currentMachine.name;
+    const nowIso = new Date().toISOString();
+    await onUpsertMachine({
+      ...currentMachine,
+      name: trimmed,
+      setupNotes: editSetup.trim() || undefined,
+      weightStep: editStep > 0 ? editStep : 2.5,
+      updatedAt: nowIso,
+    });
+    await onUpdateWorkout({
+      ...activeWorkout,
+      exercises: activeWorkout.exercises.map((ex) =>
+        ex.id === currentExercise.id
+          ? { ...ex, machineNameSnapshot: trimmed }
+          : ex,
+      ),
+      updatedAt: nowIso,
+    });
+    setEditingCurrentMachine(false);
+  };
+
+  // =========================================================================
+  // STATE A: IDLE (Not currently training)
+  // =========================================================================
+  if (!activeWorkout) {
+    const progressPct = Math.min(
+      100,
+      Math.round(
+        (overview.thisWeekSessions / Math.max(1, overview.weeklyGoal)) * 100,
+      ),
+    );
+
+    return (
+      <div className="space-y-5 px-4 pb-28 pt-safe">
+        <header className="flex items-center justify-between pt-4">
+          <div className="flex items-center gap-3">
+            <LastRepLogo size="md" />
+            <div>
+              <p className="text-xs font-medium text-muted">
+                LastRep · {gym?.name ?? 'My Gym'}
+              </p>
+              <h1 className="text-xl font-extrabold tracking-tight text-fg">
+                Hey, {profile.displayName}
+              </h1>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-2xl border border-border bg-surface px-3 py-2">
+            <Flame
+              className={`h-4 w-4 ${
+                overview.weeklyStreak > 0 ? 'text-warn' : 'text-muted'
+              }`}
+            />
+            <span className="text-xs font-bold text-fg">
+              {overview.thisWeekSessions}/{overview.weeklyGoal} wk
+            </span>
+          </div>
+        </header>
+
+        {/* Session Complete Toast Card */}
+        {lastFinishedSummary && (
+          <div className="rounded-3xl border border-success/40 bg-success/10 p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-success">
+                <CheckCircle2 className="h-5 w-5" />
+                <span>
+                  {lastFinishedSummary.workoutDay === 'upper'
+                    ? 'Upper'
+                    : 'Lower'}{' '}
+                  Training Complete!
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onDismissSummary}
+                aria-label="Dismiss summary"
+                className="text-muted hover:text-fg"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-surface/80 p-2">
+                <div className="font-mono text-sm font-bold text-fg">
+                  {formatDuration(lastFinishedSummary.activeDurationSeconds)}
+                </div>
+                <div className="text-[10px] text-muted">Active Time</div>
+              </div>
+              <div className="rounded-xl bg-surface/80 p-2">
+                <div className="font-mono text-sm font-bold text-fg">
+                  {lastFinishedSummary.machinesCount} ·{' '}
+                  {lastFinishedSummary.workingSets}s
+                </div>
+                <div className="text-[10px] text-muted">Machines · Sets</div>
+              </div>
+              <div className="rounded-xl bg-surface/80 p-2">
+                <div className="font-mono text-sm font-bold text-fg">
+                  {lastFinishedSummary.avgRestSeconds
+                    ? formatDuration(lastFinishedSummary.avgRestSeconds)
+                    : '—'}
+                </div>
+                <div className="text-[10px] text-muted">Avg Rest</div>
+              </div>
+            </div>
+            {lastFinishedSummary.totalPauseSeconds > 0 && (
+              <p className="mt-2 text-[11px] text-muted">
+                Included {formatDuration(lastFinishedSummary.totalPauseSeconds)}{' '}
+                in pauses.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Main Start Training Hero Card */}
+        <section className="rounded-3xl border border-border bg-gradient-to-b from-accent/15 via-surface to-surface p-6 text-center shadow-lg">
+          <div className="mx-auto inline-flex rounded-xl border border-border bg-surface-2 p-1 text-xs font-bold">
+            {(['upper', 'lower'] as WorkoutDay[]).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setSelectedDay(d)}
+                className={`rounded-lg px-4 py-1.5 capitalize transition-colors ${
+                  selectedDay === d
+                    ? 'bg-accent text-accent-fg'
+                    : 'text-muted hover:text-fg'
+                }`}
+              >
+                {d} Body
+              </button>
+            ))}
+          </div>
+
+          <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-fg">
+            {selectedDay === 'upper' ? 'Upper Day' : 'Lower Day'}
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            {selectedDay === 'upper'
+              ? 'Back · Chest · Shoulders · Arms'
+              : 'Legs · Arms'}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => onStartTraining(selectedDay, false)}
+            className="mt-6 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg transition active:scale-[0.98]"
+          >
+            <Play className="h-5 w-5 fill-current" />
+            Start Training
+          </button>
+
+          {overview.deloadRecommended && (
+            <button
+              type="button"
+              onClick={() => onStartTraining(selectedDay, true)}
+              className="mt-2.5 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-warn/40 bg-warn/10 text-xs font-bold text-warn active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4" />
+              Start Recovery Deload (~80%)
+            </button>
+          )}
+
+          <p className="mt-4 text-[11px] text-muted">
+            Walk to your first machine, snap a photo, and LastRep guides your
+            weight &amp; reps.
+          </p>
+        </section>
+
+        {/* Compact Weekly Progress Bar */}
+        <div className="rounded-2xl border border-border bg-surface px-4 py-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-fg">Weekly Goal</span>
+            <span className="text-muted">
+              {overview.thisWeekSessions} of {overview.weeklyGoal} workouts
+              {overview.weeklyStreak > 0
+                ? ` · ${overview.weeklyStreak}w streak`
+                : ''}
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+            <div
+              className="h-full rounded-full bg-accent transition-all"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Calm Coach / Injury Notice (only when relevant) */}
+        {(overview.armOverloadWarning ||
+          overview.deloadRecommended ||
+          overview.recentPainAlerts.length > 0) && (
+          <div className="space-y-2 rounded-2xl border border-warn/35 bg-warn/10 p-3.5 text-xs text-fg">
+            <div className="flex items-center gap-1.5 font-bold text-warn">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              Coach Care Note
+            </div>
+            {overview.armOverloadWarning && (
+              <p className="text-fg/90">{overview.armOverloadWarning}</p>
+            )}
+            {overview.deloadRecommended && overview.deloadReason && (
+              <p className="text-fg/90">{overview.deloadReason}</p>
+            )}
+            {overview.recentPainAlerts[0] && (
+              <p className="text-fg/90">
+                Recent {overview.recentPainAlerts[0].level}{' '}
+                {JOINT_AREA_LABELS[overview.recentPainAlerts[0].joint]} note on{' '}
+                <strong>{overview.recentPainAlerts[0].machineName}</strong> —
+                LastRep will adjust weight automatically.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // ACTIVE TRAINING HEADER + HIDDEN CAMERA INPUTS
+  // =========================================================================
+  const isPaused = sessionStats?.isCurrentlyPaused ?? false;
+  const workingSetsOnCurrent =
+    currentExercise?.sets.filter((s) => !s.isWarmup).length ?? 0;
+  const nextSetNumber = workingSetsOnCurrent + 1;
+  const step = currentMachine?.weightStep ?? 2.5;
+  const sharpPainLogged =
+    currentExercise?.sets.some((s) => s.painLevel === 'sharp') ?? false;
+  const restReady =
+    restStartMs !== null && restElapsedSec >= profile.defaultRestSeconds;
+  const restPct = restStartMs
+    ? Math.min(100, Math.round((restElapsedSec / profile.defaultRestSeconds) * 100))
+    : 0;
+  const previousExercises = activeWorkout.exercises.slice(0, -1);
+
+  return (
+    <div className="space-y-4 px-4 pb-36 pt-safe">
+      {/* Hidden native camera & gallery file pickers */}
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handlePhotoFile}
+        className="hidden"
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePhotoFile}
+        className="hidden"
+      />
+
+      {/* Minimal Sticky Active Session Bar */}
+      <header className="sticky top-0 z-20 -mx-4 flex items-center justify-between gap-2 border-b border-border bg-bg/95 px-4 py-3 backdrop-blur-md">
+        <div className="flex items-center gap-2.5">
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              isPaused ? 'bg-warn' : 'animate-pulse bg-success'
+            }`}
+          />
+          <div>
+            <div className="flex items-center gap-1.5 text-sm font-extrabold capitalize text-fg">
+              <span>{activeWorkout.workoutDay}</span>
+              <span className="font-mono text-xs font-semibold text-accent">
+                {formatDuration(sessionStats?.activeDurationSeconds ?? 0)}
+              </span>
+              {activeWorkout.isDeload && (
+                <span className="rounded bg-warn/20 px-1.5 py-0.5 text-[10px] font-bold text-warn">
+                  DELOAD
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-muted">
+              {isPaused
+                ? 'Paused'
+                : `${activeWorkout.exercises.length} machine${
+                    activeWorkout.exercises.length === 1 ? '' : 's'
+                  } · ${sessionStats?.totalWorkingSets ?? 0} set${
+                    (sessionStats?.totalWorkingSets ?? 0) === 1 ? '' : 's'
+                  }`}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleTogglePause}
+            className={`flex h-10 items-center gap-1 rounded-xl border px-3 text-xs font-bold active:scale-95 ${
+              isPaused
+                ? 'border-warn bg-warn/20 text-warn'
+                : 'border-border bg-surface text-fg'
+            }`}
+          >
+            {isPaused ? (
+              <>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Resume
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                Pause
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onStopTraining(activeWorkout)}
+            className="flex h-10 items-center gap-1 rounded-xl border border-danger/40 bg-danger/15 px-3 text-xs font-bold text-danger active:scale-95"
+          >
+            <Square className="h-3.5 w-3.5 fill-current" />
+            Stop
+          </button>
+        </div>
+      </header>
+
+      {/* Pause Banner */}
+      {isPaused && (
+        <div className="flex items-center justify-between rounded-2xl border border-warn/40 bg-warn/15 px-4 py-3 text-xs text-warn">
+          <div className="flex items-center gap-2 font-bold">
+            <Clock className="h-4 w-4" />
+            <span>
+              Training paused (total pauses:{' '}
+              {formatDuration(sessionStats?.totalPauseSeconds ?? 0)})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleTogglePause}
+            className="rounded-lg bg-warn px-2.5 py-1 text-xs font-bold text-slate-950"
+          >
+            Resume
+          </button>
+        </div>
+      )}
+
+      {/* AI Identifying Spinner State */}
+      {identifying && (
+        <div className="space-y-3 rounded-3xl border border-accent/40 bg-surface p-6 text-center">
+          {pendingPhotoThumb && (
+            <img
+              src={pendingPhotoThumb}
+              alt="Machine being identified"
+              className="mx-auto h-36 w-full max-w-xs rounded-2xl object-cover"
+            />
+          )}
+          <div className="flex items-center justify-center gap-2 text-sm font-bold text-accent">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            Identifying machine &amp; calculating your weight…
+          </div>
+        </div>
+      )}
+
+      {/* Manual / Zero-Key Machine Picker Overlay (only if no Gemini key or user chose manual) */}
+      {manualMode && !identifying && (
+        <form
+          onSubmit={handleManualSubmit}
+          className="space-y-3 rounded-3xl border border-border bg-surface p-4 shadow-lg"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-fg">Identify Machine</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setManualMode(false);
+                setPendingPhotoThumb(null);
+                setPendingAiImage(null);
+                setIdentifyError('');
+              }}
+              className="text-muted hover:text-fg"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {pendingPhotoThumb && (
+            <img
+              src={pendingPhotoThumb}
+              alt="Captured machine"
+              className="h-36 w-full rounded-2xl object-cover"
+            />
+          )}
+
+          {identifyError && (
+            <div className="flex items-start justify-between gap-2 rounded-xl bg-danger/10 px-3 py-2 text-xs text-danger">
+              <span>{identifyError}</span>
+              {pendingAiImage && pendingPhotoThumb && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAiIdentification(pendingAiImage, pendingPhotoThumb)
+                  }
+                  className="shrink-0 rounded-lg bg-danger/20 px-2.5 py-1 font-bold text-danger hover:bg-danger/30"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
+          {!getStoredGeminiApiKey() && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/70 px-3 py-2 text-[11px] text-muted">
+              <span>
+                Add a free Gemini key in Settings for automatic photo
+                recognition.
+              </span>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="shrink-0 font-bold text-accent"
+              >
+                Settings
+              </button>
+            </div>
+          )}
+
+          {activeMachines.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-[11px] font-semibold text-muted">
+                Your past machines:
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeMachines.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={async () => {
+                      const updated =
+                        pendingPhotoThumb && !m.photoDataUrl
+                          ? {
+                              ...m,
+                              photoDataUrl: pendingPhotoThumb,
+                              updatedAt: new Date().toISOString(),
+                            }
+                          : m;
+                      if (updated !== m) await onUpsertMachine(updated);
+                      await activateMachineInSession(updated, 'manual');
+                    }}
+                    className="rounded-full border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg hover:border-accent"
+                  >
+                    {m.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={manualMachineName}
+              onChange={(e) => setManualMachineName(e.target.value)}
+              placeholder="Or type machine name (e.g. Chest Press)"
+              className="flex-1 rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!manualMachineName.trim()}
+              className="rounded-xl bg-accent px-4 text-xs font-bold text-accent-fg disabled:opacity-50"
+            >
+              Go
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* STATE B: NO MACHINE SELECTED YET -> BIG CLEAN CAMERA PROMPT */}
+      {!currentExercise && !identifying && !manualMode && (
+        <section className="space-y-4 rounded-3xl border border-border bg-surface p-6 text-center shadow-sm">
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-accent/15 text-accent">
+            <Camera className="h-9 w-9" />
+          </div>
+          <div>
+            <h2 className="text-xl font-extrabold text-fg">
+              Go to your first machine
+            </h2>
+            <p className="mt-1 text-xs text-muted">
+              Take a picture of the machine or placard to get your starting
+              weight and reps.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => cameraInputRef.current?.click()}
+            className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg active:scale-[0.98]"
+          >
+            <Camera className="h-5 w-5" />
+            Take Machine Photo
+          </button>
+
+          <div className="flex items-center justify-center gap-4 pt-1 text-xs font-semibold text-muted">
+            <button
+              type="button"
+              onClick={() => galleryInputRef.current?.click()}
+              className="flex items-center gap-1 hover:text-fg"
+            >
+              <ImagePlus className="h-3.5 w-3.5" />
+              Photo library
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => setManualMode(true)}
+              className="hover:text-fg"
+            >
+              Pick / type name
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* STATE D: FOCUSED CURRENT MACHINE SET LOOP */}
+      {currentExercise && currentMachine && !identifying && !manualMode && (
+        <>
+          {aiBanner && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-accent/30 bg-accent/10 px-3.5 py-2 text-xs text-fg">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" />
+                <span>{aiBanner.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiBanner(null)}
+                className="text-muted hover:text-fg"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <section className="overflow-hidden rounded-3xl border border-border bg-surface shadow-md">
+            {/* Machine Header */}
+            <div className="flex items-center gap-3 border-b border-border/70 p-4">
+              {currentMachine.photoDataUrl && (
+                <img
+                  src={currentMachine.photoDataUrl}
+                  alt={currentMachine.name}
+                  className="h-14 w-14 shrink-0 rounded-2xl border border-border object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="truncate text-lg font-extrabold text-fg">
+                    {currentMachine.name}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={openInlineEdit}
+                    aria-label="Edit machine details"
+                    className="rounded-lg p-1 text-muted hover:bg-surface-2 hover:text-fg"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="text-xs text-muted">
+                  {currentMachine.setupNotes
+                    ? currentMachine.setupNotes
+                    : `Step ±${step} ${profile.unit} · Set ${nextSetNumber} of ${recommendation?.targetSets ?? currentMachine.targetSets}`}
+                </p>
+              </div>
+            </div>
+
+            {/* Optional inline edit drawer */}
+            {editingCurrentMachine && (
+              <form
+                onSubmit={saveInlineEdit}
+                className="space-y-2.5 border-b border-border bg-surface-2/60 p-3.5"
+              >
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="Machine name"
+                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-fg"
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={editSetup}
+                    onChange={(e) => setEditSetup(e.target.value)}
+                    placeholder="Seat / pad note"
+                    className="col-span-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs text-fg"
+                  />
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={editStep}
+                    onChange={(e) => setEditStep(Number(e.target.value))}
+                    placeholder="Step"
+                    className="rounded-xl border border-border bg-surface px-2 py-2 text-center text-xs text-fg"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingCurrentMachine(false)}
+                    className="rounded-lg px-3 py-1.5 text-xs text-muted"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-accent px-3 py-1.5 text-xs font-bold text-accent-fg"
+                  >
+                    Save
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="space-y-4 p-4">
+              {/* Coach Target Banner */}
+              {recommendation && (
+                <div
+                  className={`rounded-2xl border p-3.5 ${coachTone(recommendation.status)}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wide">
+                      Target · Set {nextSetNumber}
+                    </span>
+                    <span className="font-mono text-sm font-extrabold">
+                      {recommendation.targetWeight} {profile.unit} ×{' '}
+                      {recommendation.targetMinReps}–
+                      {recommendation.targetMaxReps}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-fg/90">
+                    {recommendation.reason}
+                  </p>
+                  {recommendation.safetyNote && (
+                    <p className="mt-1 text-xs font-semibold text-fg">
+                      ⚠ {recommendation.safetyNote}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Live Rest Tracker (between sets) */}
+              {restStartMs !== null && (
+                <div
+                  className={`overflow-hidden rounded-2xl border ${
+                    restReady
+                      ? 'border-success/50 bg-success/10'
+                      : 'border-border bg-surface-2/70'
+                  }`}
+                >
+                  <div className="h-1 w-full bg-surface-2">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        restReady ? 'bg-success' : 'bg-accent'
+                      }`}
+                      style={{ width: `${restPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5 text-xs">
+                    <div className="flex items-center gap-2 font-semibold text-fg">
+                      <Timer
+                        className={`h-4 w-4 ${
+                          restReady ? 'text-success' : 'text-accent'
+                        }`}
+                      />
+                      <span>
+                        {restReady
+                          ? `Rest complete — ready for Set ${nextSetNumber}!`
+                          : `Resting for Set ${nextSetNumber}`}
+                      </span>
+                    </div>
+                    <span className="font-mono text-sm font-extrabold text-fg">
+                      {formatDuration(restElapsedSec)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Sharp pain stop warning */}
+              {sharpPainLogged && (
+                <div className="flex items-start gap-2 rounded-2xl border border-danger/50 bg-danger/15 p-3 text-xs text-danger">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    <strong>Stop this machine for today.</strong> Move to a
+                    pain-free station — LastRep will lower this weight next time.
+                  </span>
+                </div>
+              )}
+
+              {/* Big Clean Weight & Reps Steppers */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-border bg-surface-2 p-3">
+                  <div className="mb-1.5 text-center text-[11px] font-bold uppercase tracking-wider text-muted">
+                    Weight ({profile.unit})
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWeight((w) =>
+                          Math.max(0, roundToStep(w - step, step)),
+                        )
+                      }
+                      aria-label="Decrease weight"
+                      className="flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-fg active:scale-95"
+                    >
+                      <Minus className="h-5 w-5" />
+                    </button>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={weight}
+                      onChange={(e) =>
+                        setWeight(Math.max(0, Number(e.target.value)))
+                      }
+                      className="w-14 bg-transparent text-center font-mono text-xl font-extrabold text-fg focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWeight((w) => roundToStep(w + step, step))
+                      }
+                      aria-label="Increase weight"
+                      className="flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-fg active:scale-95"
+                    >
+                      <Plus className="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-border bg-surface-2 p-3">
+                  <div className="mb-1.5 text-center text-[11px] font-bold uppercase tracking-wider text-muted">
+                    Actual Reps
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setReps((r) => Math.max(1, r - 1))}
+                      aria-label="Decrease reps"
+                      className="flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-fg active:scale-95"
+                    >
+                      <Minus className="h-5 w-5" />
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      max="50"
+                      value={reps}
+                      onChange={(e) =>
+                        setReps(Math.max(1, Number(e.target.value)))
+                      }
+                      className="w-12 bg-transparent text-center font-mono text-xl font-extrabold text-fg focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setReps((r) => r + 1)}
+                      aria-label="Increase reps"
+                      className="flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-fg active:scale-95"
+                    >
+                      <Plus className="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Compact Effort & Comfort Row */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface-2 p-1">
+                  {(
+                    [
+                      { id: 'easy', label: 'Easy' },
+                      { id: 'solid', label: 'Solid' },
+                      { id: 'near_limit', label: 'Hard' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setEffort(opt.id)}
+                      className={`h-8 rounded-lg text-[11px] font-bold ${
+                        effort === opt.id
+                          ? opt.id === 'near_limit'
+                            ? 'bg-warn/25 text-warn'
+                            : 'bg-accent text-accent-fg'
+                          : 'text-muted'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface-2 p-1">
+                  {(
+                    [
+                      { id: 'none', label: 'OK' },
+                      { id: 'mild', label: 'Tight' },
+                      { id: 'sharp', label: 'Pain' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPainLevel(opt.id)}
+                      className={`h-8 rounded-lg text-[11px] font-bold ${
+                        painLevel === opt.id
+                          ? opt.id === 'sharp'
+                            ? 'bg-danger/25 text-danger'
+                            : opt.id === 'mild'
+                              ? 'bg-warn/25 text-warn'
+                              : 'bg-success/20 text-success'
+                          : 'text-muted'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {painLevel !== 'none' && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-warn/30 bg-surface-2/70 p-2">
+                  <span className="text-[11px] font-semibold text-muted">
+                    Joint:
+                  </span>
+                  {JOINT_QUICK_LIST.map((j) => (
+                    <button
+                      key={j}
+                      type="button"
+                      onClick={() => setPainJoint(j)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        painJoint === j
+                          ? 'bg-warn text-slate-950'
+                          : 'bg-surface text-muted'
+                      }`}
+                    >
+                      {JOINT_AREA_LABELS[j]}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Primary Record Set CTA */}
+              <button
+                type="button"
+                onClick={() => handleRecordSet(false)}
+                className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-md active:scale-[0.98]"
+              >
+                <Check className="h-5 w-5 stroke-[2.6]" />
+                Record Set {nextSetNumber} ({weight} {profile.unit} × {reps})
+              </button>
+
+              {/* Logged Sets on This Machine */}
+              {currentExercise.sets.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {currentExercise.sets.map((s, idx) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between rounded-xl border border-border/70 bg-surface-2/50 px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-accent">
+                          {s.isWarmup ? 'W' : `#${idx + 1}`}
+                        </span>
+                        <span className="font-mono font-bold text-fg">
+                          {s.weight} {profile.unit} × {s.reps}
+                        </span>
+                        {s.actualRestSeconds && (
+                          <span className="text-[11px] text-muted">
+                            · {formatDuration(s.actualRestSeconds)} rest
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSet(s.id)}
+                        aria-label="Delete set"
+                        className="text-muted hover:text-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Optional Collapsible Form Cues & Warm-Up */}
+              {(currentMachine.formCues.length > 0 ||
+                (recommendation?.warmups.length ?? 0) > 0) && (
+                <div className="border-t border-border/60 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDetails((v) => !v)}
+                    className="flex w-full items-center justify-between text-xs font-semibold text-muted hover:text-fg"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Info className="h-3.5 w-3.5 text-accent" />
+                      Form cues &amp; warm-up sets
+                    </span>
+                    {showDetails ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </button>
+
+                  {showDetails && (
+                    <div className="mt-2.5 space-y-2.5 text-xs">
+                      {recommendation && recommendation.warmups.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {recommendation.warmups.map((wu, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() =>
+                                handleRecordSet(true, wu.weight, wu.reps)
+                              }
+                              className="rounded-xl border border-border bg-surface-2 px-2.5 py-1.5 font-semibold text-fg"
+                            >
+                              + Warm-up {wu.weight} {profile.unit} × {wu.reps}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {currentMachine.formCues.length > 0 && (
+                        <ul className="list-disc space-y-1 pl-5 text-muted">
+                          {currentMachine.formCues.map((cue, idx) => (
+                            <li key={idx}>{cue}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* NEXT MACHINE LOOP BUTTON */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => cameraInputRef.current?.click()}
+              className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-accent/50 bg-accent/15 text-sm font-extrabold text-accent shadow-sm active:scale-[0.98]"
+            >
+              <Camera className="h-5 w-5" />
+              Next Machine — Take Photo
+            </button>
+            <div className="flex items-center justify-center gap-3 text-[11px] font-semibold text-muted">
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                className="hover:text-fg"
+              >
+                Choose photo
+              </button>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => setManualMode(true)}
+                className="hover:text-fg"
+              >
+                Pick / type next machine
+              </button>
+            </div>
+          </div>
+
+          {/* Earlier Machines Done This Session */}
+          {previousExercises.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+                Done Earlier This Session
+              </div>
+              {previousExercises.map((ex) => {
+                const ws = ex.sets.filter((s) => !s.isWarmup);
+                return (
+                  <div
+                    key={ex.id}
+                    className="flex items-center justify-between rounded-xl border border-border bg-surface/70 px-3.5 py-2.5 text-xs"
+                  >
+                    <span className="font-semibold text-fg">
+                      {ex.machineNameSnapshot}
+                    </span>
+                    <span className="text-muted">
+                      {ws.length} set{ws.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

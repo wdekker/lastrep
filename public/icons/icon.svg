@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="lr-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111a2e"/>
+      <stop offset="100%" stop-color="#080d18"/>
+    </linearGradient>
+    <linearGradient id="lr-glow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="lr-plate" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#lr-bg)"/>
+
+  <!-- 6-segment rep-progress ring (5 muted + 1 lit final rep segment top-right) -->
+  <g fill="none" stroke-width="34" stroke-linecap="butt">
+    <!-- Top-right lit "Last Rep" segment (0° to 52° from 12 o'clock) -->
+    <path d="M 266 72 A 184 184 0 0 1 410 156" stroke="url(#lr-glow)"/>
+    <!-- Remaining 5 muted segments -->
+    <path d="M 420 174 A 184 184 0 0 1 420 338" stroke="#223549"/>
+    <path d="M 410 356 A 184 184 0 0 1 266 440" stroke="#223549"/>
+    <path d="M 246 440 A 184 184 0 0 1 102 356" stroke="#223549"/>
+    <path d="M 92 338 A 184 184 0 0 1 92 174" stroke="#223549"/>
+    <path d="M 102 156 A 184 184 0 0 1 246 72" stroke="#223549"/>
+  </g>
+
+  <!-- Central octagonal weight plate -->
+  <polygon
+    points="214,160 298,160 352,214 352,298 298,352 214,352 160,298 160,214"
+    fill="none"
+    stroke="url(#lr-plate)"
+    stroke-width="22"
+    stroke-linejoin="miter"
+  />
+
+  <!-- Upward-right progression chevron -->
+  <path
+    d="M 210 236 L 304 208 L 276 302 L 266 254 L 222 298 L 208 284 L 252 240 Z"
+    fill="url(#lr-glow)"
+  />
+</svg>

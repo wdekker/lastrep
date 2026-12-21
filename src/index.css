@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: var(--fb-bg);
+  --color-surface: var(--fb-surface);
+  --color-surface-2: var(--fb-surface-2);
+  --color-border: var(--fb-border);
+  --color-fg: var(--fb-fg);
+  --color-muted: var(--fb-muted);
+  --color-accent: var(--fb-accent);
+  --color-accent-fg: var(--fb-accent-fg);
+  --color-success: var(--fb-success);
+  --color-warn: var(--fb-warn);
+  --color-danger: var(--fb-danger);
+}
+
+:root {
+  --fb-bg: #f6f8fb;
+  --fb-surface: #ffffff;
+  --fb-surface-2: #edf2f7;
+  --fb-border: #dce3ee;
+  --fb-fg: #0f172a;
+  --fb-muted: #526075;
+  --fb-accent: #0891b2;
+  --fb-accent-fg: #ffffff;
+  --fb-success: #059669;
+  --fb-warn: #d97706;
+  --fb-danger: #dc2626;
+}
+
+.dark {
+  --fb-bg: #090d16;
+  --fb-surface: #121927;
+  --fb-surface-2: #1b2436;
+  --fb-border: #263249;
+  --fb-fg: #f1f5f9;
+  --fb-muted: #94a3b8;
+  --fb-accent: #22d3ee;
+  --fb-accent-fg: #06212a;
+  --fb-success: #34d399;
+  --fb-warn: #fbbf24;
+  --fb-danger: #f87171;
+}
+
+html,
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+
+/* Mobile safe-area helpers */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* Touch ergonomics for gym use */
+button,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+/* Hide number input arrows for cleaner steppers */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
