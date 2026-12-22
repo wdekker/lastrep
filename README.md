@@ -17,6 +17,7 @@ A simple, clean, 100% client-side **mobile PWA** for tracking gym workouts witho
 - [Product Specification](docs/SPEC.md)
 - [Technical Architecture](docs/ARCHITECTURE.md)
 - [Implementation Progress](docs/PROGRESS.md)
+- [Future Ideas & Backlog](docs/IDEAS.md)
 
 ## Local Development, Tests & Build
 

@@ -58,6 +58,4 @@ Read these three files first for complete context:
 3. `docs/PROGRESS.md` — Current status, verification log & backlog
 
 ## Potential Next Enhancements
-- Configure a public Google Cloud OAuth Client ID (`VITE_GOOGLE_CLIENT_ID`) for zero-setup Google Drive sync for all public users
-- Optional in-app rest-timer sound picker & haptic customization
-- Workout template hints or muscle-group balance summary on the History tab
+See [docs/IDEAS.md](IDEAS.md) for the full prioritized backlog (near-term polish items + outside-the-box explorations).
