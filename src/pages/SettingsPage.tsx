@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import {
+  Bug,
   Check,
   Cloud,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -17,6 +19,11 @@ import {
 } from 'lucide-react';
 import { db } from '../db/database';
 import { ensureInitialData, resetSeedCache } from '../db/seed';
+import {
+  clearDiagnosticLogs,
+  formatDiagnosticReport,
+  getDiagnosticLogs,
+} from '../services/diagnostics';
 import {
   JOINT_AREA_LABELS,
   type Gym,
@@ -83,6 +90,8 @@ export function SettingsPage({
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [locMsg, setLocMsg] = useState('');
   const [savingLoc, setSavingLoc] = useState(false);
+  const [diagLogs, setDiagLogs] = useState(() => getDiagnosticLogs());
+  const [diagCopiedMsg, setDiagCopiedMsg] = useState('');
 
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -566,6 +575,88 @@ export function SettingsPage({
           <p className="rounded-xl bg-danger/15 px-3 py-2 text-xs text-danger">
             {syncErr}
           </p>
+        )}
+      </section>
+
+      {/* Diagnostics Log Card */}
+      <section className="space-y-2.5 rounded-3xl border border-border bg-surface p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Bug className="h-4 w-4 text-accent" />
+            <h2 className="text-sm font-bold text-fg">Diagnostics</h2>
+          </div>
+          <span className="text-[11px] text-muted">
+            {diagLogs.length} {diagLogs.length === 1 ? 'entry' : 'entries'}
+          </span>
+        </div>
+        <p className="text-xs text-muted">
+          Recent photo scan timings, model fallbacks, and errors (stored locally;
+          API keys and photos are never logged).
+        </p>
+
+        {diagLogs.length > 0 ? (
+          <div className="max-h-48 space-y-1 overflow-y-auto rounded-2xl border border-border bg-surface-2/60 p-2.5 font-mono text-[10px] leading-relaxed">
+            {diagLogs.slice(0, 8).map((entry) => (
+              <div key={entry.id} className="break-words text-fg/85">
+                <span
+                  className={
+                    entry.level === 'error'
+                      ? 'font-bold text-danger'
+                      : entry.level === 'warn'
+                        ? 'font-bold text-warn'
+                        : 'font-bold text-accent'
+                  }
+                >
+                  [{entry.level.toUpperCase()}]
+                </span>{' '}
+                <span className="text-muted">
+                  {new Date(entry.ts).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  })}
+                </span>{' '}
+                {entry.message}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="rounded-2xl border border-dashed border-border px-3 py-2.5 text-center text-xs text-muted">
+            No scan logs recorded yet.
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const report = formatDiagnosticReport();
+              try {
+                await navigator.clipboard.writeText(report);
+                setDiagCopiedMsg('Diagnostic report copied to clipboard.');
+              } catch {
+                setDiagCopiedMsg('Could not access clipboard on this browser.');
+              }
+            }}
+            className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 text-xs font-bold text-fg active:scale-95"
+          >
+            <Copy className="h-3.5 w-3.5 text-accent" />
+            Copy Diagnostic Log
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              clearDiagnosticLogs();
+              setDiagLogs([]);
+              setDiagCopiedMsg('Cleared diagnostic logs.');
+            }}
+            className="rounded-xl border border-border bg-surface-2 px-3 text-xs font-semibold text-muted"
+          >
+            Clear Logs
+          </button>
+        </div>
+        {diagCopiedMsg && (
+          <p className="text-xs text-success">{diagCopiedMsg}</p>
         )}
       </section>
 

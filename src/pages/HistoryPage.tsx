@@ -345,8 +345,18 @@ export function HistoryPage({
                             >
                               {s.isWarmup ? 'W' : `#${idx + 1}`} {s.weight}
                               {profile.unit}×{s.reps}
-                              {s.actualRestSeconds
-                                ? ` (${formatDuration(s.actualRestSeconds)})`
+                              {s.actualRestSeconds != null ||
+                              s.durationSeconds != null
+                                ? ` (${[
+                                    s.actualRestSeconds != null
+                                      ? `${formatDuration(s.actualRestSeconds)} rest`
+                                      : null,
+                                    s.durationSeconds != null
+                                      ? `${s.durationSeconds}s`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')})`
                                 : ''}
                             </span>
                           ))}

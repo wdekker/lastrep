@@ -101,6 +101,10 @@ export interface SetLog {
   effort: EffortLevel;
   painLevel: PainLevel;
   painJoint?: JointArea;
+  /** Optional timestamp when user tapped "Start Set" to stop the rest timer */
+  startedAt?: string;
+  /** Measured active duration of this set in seconds (when "Start Set" was tapped) */
+  durationSeconds?: number;
   /** Actual measured rest in seconds before this set (since previous set or rest start) */
   actualRestSeconds?: number;
   loggedAt: string;

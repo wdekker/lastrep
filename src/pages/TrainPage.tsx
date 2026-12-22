@@ -43,8 +43,11 @@ import {
   type MachineCoachRecommendation,
   type WeeklyCoachOverview,
 } from '../coaching/engine';
+import { inferMachineMetadataFromName } from '../coaching/exerciseTips';
+import { logDiagnostic } from '../services/diagnostics';
 import { compressImageFile } from '../services/imageUtils';
 import {
+  fetchFormTipsByName,
   getStoredGeminiApiKey,
   recognizeMachineFromPhoto,
 } from '../services/geminiVision';
@@ -140,7 +143,11 @@ export function TrainPage({
   // Camera capture & AI identification transient state
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const scanAbortRef = useRef<AbortController | null>(null);
   const [identifying, setIdentifying] = useState(false);
+  const [scanStatusSteps, setScanStatusSteps] = useState<string[]>([]);
+  const [scanStartedAtMs, setScanStartedAtMs] = useState<number | null>(null);
+  const [scanNowMs, setScanNowMs] = useState<number>(() => Date.now());
   const [pendingPhotoThumb, setPendingPhotoThumb] = useState<string | null>(
     null,
   );
@@ -148,10 +155,24 @@ export function TrainPage({
   const [manualMode, setManualMode] = useState(false);
   const [manualMachineName, setManualMachineName] = useState('');
   const [identifyError, setIdentifyError] = useState('');
+  const [refreshingTips, setRefreshingTips] = useState(false);
   const [aiBanner, setAiBanner] = useState<{
     text: string;
     isNew: boolean;
   } | null>(null);
+
+  // Smooth elapsed timer while scanning a machine photo
+  useEffect(() => {
+    if (!identifying || scanStartedAtMs === null) return;
+    const id = window.setInterval(() => setScanNowMs(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [identifying, scanStartedAtMs]);
+
+  const appendScanStep = (message: string) => {
+    setScanStatusSteps((prev) =>
+      prev[prev.length - 1] === message ? prev : [...prev.slice(-4), message],
+    );
+  };
 
   // Active machine inline quick-edit (name / setup note / weight step)
   const [editingCurrentMachine, setEditingCurrentMachine] = useState(false);
@@ -172,6 +193,12 @@ export function TrainPage({
   const [painLevel, setPainLevel] = useState<PainLevel>('none');
   const [painJoint, setPainJoint] = useState<JointArea>('elbow');
   const [showDetails, setShowDetails] = useState(false);
+  const [activeSetState, setActiveSetState] = useState<{
+    exId: string;
+    setNumber: number;
+    startedAtMs: number;
+    lockedRestSeconds?: number;
+  } | null>(null);
   const vibratedRestKeyRef = useRef<number | null>(null);
 
   const activeMachines = useMemo(
@@ -320,37 +347,72 @@ export function TrainPage({
     setEffort('solid');
     setPainLevel('none');
     setShowDetails(false);
+    setActiveSetState(null);
     setEditingCurrentMachine(false);
     setPendingPhotoThumb(null);
     setPendingAiImage(null);
     setManualMode(false);
     setManualMachineName('');
     setIdentifyError('');
+    setScanStatusSteps([]);
+    setScanStartedAtMs(null);
     if (bannerText) {
       setAiBanner({ text: bannerText, isNew });
     }
   };
 
-  const runAiIdentification = async (aiImg: string, thumb: string) => {
+  const handleCancelScanToManual = () => {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
+    setIdentifying(false);
+    setScanStartedAtMs(null);
+    setManualMode(true);
+    setIdentifyError(
+      'Scan stopped so you can keep moving — pick or type the machine name below.',
+    );
+  };
+
+  const runAiIdentification = async (
+    aiImg: string,
+    thumb: string,
+    initialStep?: string,
+  ) => {
     if (!activeWorkout) return;
     const apiKey = getStoredGeminiApiKey();
     if (!apiKey) {
+      logDiagnostic('vision', 'info', 'No Gemini key set — opening manual picker');
       setManualMode(true);
       return;
     }
 
+    scanAbortRef.current?.abort();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+
+    const started = Date.now();
     setIdentifyError('');
     setManualMode(false);
+    setScanStartedAtMs(started);
+    setScanNowMs(started);
+    setScanStatusSteps(initialStep ? [initialStep] : ['Preparing photo…']);
     setIdentifying(true);
+
     try {
       const result = await recognizeMachineFromPhoto(
         aiImg,
         activeMachines,
         apiKey,
         profile.unit,
+        {
+          onStatus: appendScanStep,
+          signal: controller.signal,
+        },
       );
 
+      if (controller.signal.aborted) return;
+
       const nowIso = new Date().toISOString();
+      const secs = (result.elapsedMs / 1000).toFixed(1);
 
       if (result.matchedMachineId) {
         const matched = activeMachines.find(
@@ -367,7 +429,7 @@ export function TrainPage({
             refreshed,
             'ai',
             result.detectedWeightReading,
-            `Matched "${matched.name}" · ${result.reason}`,
+            `Matched "${matched.name}" (${secs}s · ${result.modelUsed}) · ${result.reason}`,
             false,
           );
           return;
@@ -400,18 +462,23 @@ export function TrainPage({
         created,
         'ai',
         result.detectedWeightReading,
-        `New machine "${created.name}" · ${result.reason}`,
+        `New machine "${created.name}" (${secs}s · ${result.modelUsed}) · ${result.reason}`,
         true,
       );
     } catch (err) {
-      setIdentifyError(
+      if (controller.signal.aborted) return;
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Could not identify photo automatically.',
-      );
+          : 'Could not identify photo automatically.';
+      setIdentifyError(msg);
       setManualMode(true);
     } finally {
-      setIdentifying(false);
+      if (scanAbortRef.current === controller) {
+        scanAbortRef.current = null;
+        setIdentifying(false);
+        setScanStartedAtMs(null);
+      }
     }
   };
 
@@ -424,16 +491,59 @@ export function TrainPage({
     setIdentifyError('');
     setAiBanner(null);
 
+    const started = Date.now();
+    setScanStartedAtMs(started);
+    setScanNowMs(started);
+    setScanStatusSteps(['Compressing photo for fast upload…']);
+    setIdentifying(true);
+
     try {
       const [aiImg, thumb] = await Promise.all([
-        compressImageFile(file, 1024, 0.78),
+        compressImageFile(file, 768, 0.72),
         compressImageFile(file, 480, 0.72),
       ]);
+      const approxKb = Math.round(((aiImg.length - 23) * 0.75) / 1024);
+      logDiagnostic('vision', 'info', 'Photo compressed client-side', {
+        originalBytes: file.size,
+        compressedKb: approxKb,
+      });
       setPendingPhotoThumb(thumb);
       setPendingAiImage(aiImg);
-      await runAiIdentification(aiImg, thumb);
+      await runAiIdentification(
+        aiImg,
+        thumb,
+        `Photo ready (${approxKb} KB)`,
+      );
     } catch {
+      logDiagnostic('vision', 'error', 'Failed to compress selected photo');
+      setIdentifying(false);
+      setScanStartedAtMs(null);
       setIdentifyError('Could not read that photo. Please try again.');
+    }
+  };
+
+  const enrichMachineTipsWithAi = async (machine: Machine) => {
+    const apiKey = getStoredGeminiApiKey();
+    if (!apiKey || !activeWorkout) return;
+    try {
+      const tips = await fetchFormTipsByName(
+        machine.name,
+        activeWorkout.workoutDay,
+        apiKey,
+        profile.unit,
+      );
+      await onUpsertMachine({
+        ...machine,
+        workoutDay: tips.workoutDay,
+        muscleGroups: tips.muscleGroups,
+        weightStep: tips.weightStep,
+        minReps: tips.minReps,
+        maxReps: tips.maxReps,
+        formCues: tips.formCues,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {
+      // Non-blocking: keyword-inferred tips remain intact
     }
   };
 
@@ -458,26 +568,24 @@ export function TrainPage({
       return;
     }
 
+    const inferred = inferMachineMetadataFromName(
+      cleaned,
+      activeWorkout.workoutDay,
+    );
+
     const created: Machine = {
       id: createId('mach'),
       gymId: gym?.id ?? activeWorkout.gymId,
       name: cleaned,
-      workoutDay: activeWorkout.workoutDay,
-      muscleGroups:
-        activeWorkout.workoutDay === 'upper'
-          ? ['chest', 'back', 'shoulders']
-          : ['quads', 'hamstrings', 'glutes'],
-      weightType: 'pin_stack',
-      weightStep: 5,
-      defaultWeight: 25,
-      minReps: 8,
-      maxReps: 12,
-      targetSets: 3,
-      formCues: [
-        'Align your joints with the machine pivot before starting',
-        'Use a smooth 2-second lowering tempo',
-        'Stop immediately if you feel sharp joint pain',
-      ],
+      workoutDay: inferred.workoutDay,
+      muscleGroups: inferred.muscleGroups,
+      weightType: inferred.weightType,
+      weightStep: inferred.weightStep,
+      defaultWeight: inferred.defaultWeight,
+      minReps: inferred.minReps,
+      maxReps: inferred.maxReps,
+      targetSets: inferred.targetSets,
+      formCues: inferred.formCues,
       photoDataUrl: pendingPhotoThumb ?? undefined,
       archived: false,
       createdAt: nowIso,
@@ -485,7 +593,15 @@ export function TrainPage({
     };
 
     await onUpsertMachine(created);
-    await activateMachineInSession(created, 'manual', null, undefined, true);
+    await activateMachineInSession(
+      created,
+      'manual',
+      null,
+      `Added "${created.name}" with tailored form tips`,
+      true,
+    );
+    // Non-blocking background enrichment if a Gemini key is configured
+    void enrichMachineTipsWithAi(created);
   };
 
   // Pause / Resume workout tracking
@@ -520,11 +636,31 @@ export function TrainPage({
   // Record actual set on current machine
   const handleRecordSet = async (isWarmup = false, wOverride?: number, rOverride?: number) => {
     if (!activeWorkout || !currentExercise) return;
-    const nowIso = new Date().toISOString();
-    const measuredRest =
-      !isWarmup && restStartMs
-        ? Math.max(1, Math.round((Date.now() - restStartMs) / 1000))
-        : undefined;
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const currentNextNum =
+      currentExercise.sets.filter((s) => !s.isWarmup).length + 1;
+    const usingActiveSet = Boolean(
+      !isWarmup &&
+        activeSetState &&
+        activeSetState.exId === currentExercise.id &&
+        activeSetState.setNumber === currentNextNum,
+    );
+
+    const measuredRest = isWarmup
+      ? undefined
+      : usingActiveSet
+        ? activeSetState!.lockedRestSeconds
+        : restStartMs
+          ? Math.max(1, Math.round((now - restStartMs) / 1000))
+          : undefined;
+
+    const startedAt = usingActiveSet
+      ? new Date(activeSetState!.startedAtMs).toISOString()
+      : undefined;
+    const durationSeconds = usingActiveSet
+      ? Math.max(1, Math.round((now - activeSetState!.startedAtMs) / 1000))
+      : undefined;
 
     const newSet: SetLog = {
       id: createId('set'),
@@ -537,6 +673,8 @@ export function TrainPage({
       effort: isWarmup ? 'easy' : effort,
       painLevel: isWarmup ? 'none' : painLevel,
       painJoint: !isWarmup && painLevel !== 'none' ? painJoint : undefined,
+      startedAt,
+      durationSeconds,
       actualRestSeconds: measuredRest,
       loggedAt: nowIso,
     };
@@ -559,7 +697,8 @@ export function TrainPage({
 
     if (!isWarmup) {
       setPainLevel('none');
-      setNowMs(Date.now());
+      setActiveSetState(null);
+      setNowMs(now);
     }
   };
 
@@ -812,15 +951,42 @@ export function TrainPage({
   const workingSetsOnCurrent =
     currentExercise?.sets.filter((s) => !s.isWarmup).length ?? 0;
   const nextSetNumber = workingSetsOnCurrent + 1;
+  const isDoingCurrentSet = Boolean(
+    currentExercise &&
+      activeSetState &&
+      activeSetState.exId === currentExercise.id &&
+      activeSetState.setNumber === nextSetNumber,
+  );
+  const setElapsedSec =
+    isDoingCurrentSet && activeSetState
+      ? Math.max(0, Math.floor((nowMs - activeSetState.startedAtMs) / 1000))
+      : 0;
   const step = currentMachine?.weightStep ?? 2.5;
   const sharpPainLogged =
     currentExercise?.sets.some((s) => s.painLevel === 'sharp') ?? false;
   const restReady =
-    restStartMs !== null && restElapsedSec >= profile.defaultRestSeconds;
+    !isDoingCurrentSet &&
+    restStartMs !== null &&
+    restElapsedSec >= profile.defaultRestSeconds;
   const restPct = restStartMs
     ? Math.min(100, Math.round((restElapsedSec / profile.defaultRestSeconds) * 100))
     : 0;
   const previousExercises = activeWorkout.exercises.slice(0, -1);
+
+  const handleStartCurrentSet = () => {
+    if (!currentExercise) return;
+    const now = Date.now();
+    const lockedRestSeconds = restStartMs
+      ? Math.max(1, Math.round((now - restStartMs) / 1000))
+      : undefined;
+    setActiveSetState({
+      exId: currentExercise.id,
+      setNumber: nextSetNumber,
+      startedAtMs: now,
+      lockedRestSeconds,
+    });
+    setNowMs(now);
+  };
 
   return (
     <div className="space-y-4 px-4 pb-36 pt-safe">
@@ -927,9 +1093,9 @@ export function TrainPage({
         </div>
       )}
 
-      {/* AI Identifying Spinner State */}
+      {/* AI Identifying Spinner State with Live Progress Clues */}
       {identifying && (
-        <div className="space-y-3 rounded-3xl border border-accent/40 bg-surface p-6 text-center">
+        <div className="space-y-3 rounded-3xl border border-accent/40 bg-surface p-5 text-center">
           {pendingPhotoThumb && (
             <img
               src={pendingPhotoThumb}
@@ -939,8 +1105,39 @@ export function TrainPage({
           )}
           <div className="flex items-center justify-center gap-2 text-sm font-bold text-accent">
             <Loader2 className="h-5 w-5 animate-spin" />
-            Identifying machine &amp; calculating your weight…
+            <span>
+              {scanStatusSteps[scanStatusSteps.length - 1] ??
+                'Identifying machine…'}
+            </span>
           </div>
+          {scanStartedAtMs !== null && (
+            <div className="font-mono text-xs text-muted">
+              Elapsed: {((Math.max(0, scanNowMs - scanStartedAtMs)) / 1000).toFixed(1)}s
+            </div>
+          )}
+          {scanStatusSteps.length > 0 && (
+            <ul className="mx-auto max-w-xs space-y-1 rounded-2xl border border-border bg-surface-2/70 p-2.5 text-left font-mono text-[11px] text-muted">
+              {scanStatusSteps.map((stepMsg, idx) => (
+                <li
+                  key={`${stepMsg}-${idx}`}
+                  className={
+                    idx === scanStatusSteps.length - 1
+                      ? 'font-semibold text-fg'
+                      : ''
+                  }
+                >
+                  • {stepMsg}
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            onClick={handleCancelScanToManual}
+            className="inline-flex h-10 items-center justify-center rounded-xl border border-border bg-surface-2 px-4 text-xs font-bold text-fg active:scale-95"
+          >
+            Type name instead
+          </button>
         </div>
       )}
 
@@ -975,19 +1172,24 @@ export function TrainPage({
           )}
 
           {identifyError && (
-            <div className="flex items-start justify-between gap-2 rounded-xl bg-danger/10 px-3 py-2 text-xs text-danger">
-              <span>{identifyError}</span>
-              {pendingAiImage && pendingPhotoThumb && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAiIdentification(pendingAiImage, pendingPhotoThumb)
-                  }
-                  className="shrink-0 rounded-lg bg-danger/20 px-2.5 py-1 font-bold text-danger hover:bg-danger/30"
-                >
-                  Retry
-                </button>
-              )}
+            <div className="space-y-1.5 rounded-xl bg-danger/10 px-3 py-2 text-xs text-danger">
+              <div className="flex items-start justify-between gap-2">
+                <span>{identifyError}</span>
+                {pendingAiImage && pendingPhotoThumb && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runAiIdentification(pendingAiImage, pendingPhotoThumb)
+                    }
+                    className="shrink-0 rounded-lg bg-danger/20 px-2.5 py-1 font-bold text-danger hover:bg-danger/30"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+              <p className="text-[10px] text-muted">
+                Full scan details saved in Settings → Diagnostics.
+              </p>
             </div>
           )}
 
@@ -1230,8 +1432,32 @@ export function TrainPage({
                 </div>
               )}
 
-              {/* Live Rest Tracker (between sets) */}
-              {restStartMs !== null && (
+              {/* Live Rest / Active Set Timer */}
+              {isDoingCurrentSet && activeSetState ? (
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-accent/50 bg-accent/15 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 font-bold text-accent">
+                    <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-accent" />
+                    <span>
+                      Doing Set {nextSetNumber}
+                      {activeSetState.lockedRestSeconds != null
+                        ? ` · Rested ${formatDuration(activeSetState.lockedRestSeconds)}`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sm font-extrabold text-fg">
+                      {formatDuration(setElapsedSec)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSetState(null)}
+                      className="rounded-lg bg-surface/80 px-2 py-1 text-[10px] font-bold text-muted hover:text-fg"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : restStartMs !== null ? (
                 <div
                   className={`overflow-hidden rounded-2xl border ${
                     restReady
@@ -1247,7 +1473,7 @@ export function TrainPage({
                       style={{ width: `${restPct}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
                     <div className="flex items-center gap-2 font-semibold text-fg">
                       <Timer
                         className={`h-4 w-4 ${
@@ -1256,14 +1482,34 @@ export function TrainPage({
                       />
                       <span>
                         {restReady
-                          ? `Rest complete — ready for Set ${nextSetNumber}!`
-                          : `Resting for Set ${nextSetNumber}`}
+                          ? 'Rest complete'
+                          : 'Resting'}
+                        {' · '}
+                        <span className="font-mono font-extrabold">
+                          {formatDuration(restElapsedSec)}
+                        </span>
                       </span>
                     </div>
-                    <span className="font-mono text-sm font-extrabold text-fg">
-                      {formatDuration(restElapsedSec)}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStartCurrentSet}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-accent px-3 text-[11px] font-bold text-accent-fg active:scale-95"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      Start Set {nextSetNumber}
+                    </button>
                   </div>
+                </div>
+              ) : (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleStartCurrentSet}
+                    className="inline-flex h-8 items-center gap-1 rounded-xl border border-border bg-surface-2 px-3 text-[11px] font-semibold text-muted hover:text-fg active:scale-95"
+                  >
+                    <Play className="h-3 w-3 fill-current text-accent" />
+                    Start Set {nextSetNumber} timer (optional)
+                  </button>
                 </div>
               )}
 
@@ -1436,10 +1682,16 @@ export function TrainPage({
               <button
                 type="button"
                 onClick={() => handleRecordSet(false)}
-                className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-md active:scale-[0.98]"
+                className={`flex h-13 w-full items-center justify-center gap-2 rounded-2xl text-base font-extrabold shadow-md active:scale-[0.98] ${
+                  isDoingCurrentSet
+                    ? 'bg-success text-slate-950'
+                    : 'bg-accent text-accent-fg'
+                }`}
               >
                 <Check className="h-5 w-5 stroke-[2.6]" />
-                Record Set {nextSetNumber} ({weight} {profile.unit} × {reps})
+                {isDoingCurrentSet
+                  ? `Finish & Record Set ${nextSetNumber} (${weight} ${profile.unit} × ${reps})`
+                  : `Record Set ${nextSetNumber} (${weight} ${profile.unit} × ${reps})`}
               </button>
 
               {/* Logged Sets on This Machine */}
@@ -1450,16 +1702,21 @@ export function TrainPage({
                       key={s.id}
                       className="flex items-center justify-between rounded-xl border border-border/70 bg-surface-2/50 px-3 py-2 text-xs"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-mono font-bold text-accent">
                           {s.isWarmup ? 'W' : `#${idx + 1}`}
                         </span>
                         <span className="font-mono font-bold text-fg">
                           {s.weight} {profile.unit} × {s.reps}
                         </span>
-                        {s.actualRestSeconds && (
+                        {s.actualRestSeconds != null && (
                           <span className="text-[11px] text-muted">
                             · {formatDuration(s.actualRestSeconds)} rest
+                          </span>
+                        )}
+                        {s.durationSeconds != null && (
+                          <span className="text-[11px] text-muted">
+                            · {s.durationSeconds}s set
                           </span>
                         )}
                       </div>
@@ -1520,6 +1777,24 @@ export function TrainPage({
                             <li key={idx}>{cue}</li>
                           ))}
                         </ul>
+                      )}
+                      {getStoredGeminiApiKey() && (
+                        <button
+                          type="button"
+                          disabled={refreshingTips}
+                          onClick={async () => {
+                            setRefreshingTips(true);
+                            try {
+                              await enrichMachineTipsWithAi(currentMachine);
+                            } finally {
+                              setRefreshingTips(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-[11px] font-bold text-accent disabled:opacity-60"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          {refreshingTips ? 'Updating tips…' : 'Refresh AI tips'}
+                        </button>
                       )}
                     </div>
                   )}

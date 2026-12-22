@@ -32,10 +32,13 @@ fitboy/
 │   │   └── seed.ts             # Seeds profile + default SportCity gym only (no static machines)
 │   ├── coaching/
 │   │   ├── engine.ts           # Progressive overload, injury guardrails & session telemetry stats
-│   │   └── engine.test.ts      # Vitest unit tests (13 tests)
+│   │   ├── engine.test.ts      # Vitest unit tests (13 tests)
+│   │   ├── exerciseTips.ts     # Keyword movement-pattern matcher for tailored manual form cues
+│   │   └── exerciseTips.test.ts# Vitest unit tests (4 tests)
 │   ├── services/
+│   │   ├── diagnostics.ts      # Rolling local diagnostic logger & copyable plain-text report
 │   │   ├── imageUtils.ts       # Client-side photo resize/compression
-│   │   ├── geminiVision.ts     # BYOK Gemini Flash recognition using past machine names
+│   │   ├── geminiVision.ts     # BYOK Gemini Flash-Lite recognition, timeouts, retries & AI tips helper
 │   │   ├── fileSync.ts         # Portable lastrep-data.json export, import & merge
 │   │   ├── fileSync.test.ts    # Sync merge/replace unit tests (3 tests)
 │   │   ├── googleDriveSync.ts  # Client-side Google Drive GIS OAuth (`drive.file`) sync
@@ -74,12 +77,14 @@ fitboy/
 
 ## 4. Dynamic Machine Recognition Protocol (`src/services/geminiVision.ts`)
 
-1. User takes a photo at a gym machine (compressed client-side to max `1024px` JPEG for AI + `480px` thumbnail for IndexedDB).
-2. Prompt includes the user's **past discovered machine names** (`{ id, name, muscleGroups }[]`).
-3. Model returns strict JSON:
+1. User takes a photo at a gym machine (compressed client-side to max `768px` JPEG at `0.72` quality for fast gym upload + `480px` thumbnail for IndexedDB).
+2. Calls `gemini-3.5-flash-lite` first (then `gemini-flash-lite-latest` → `gemini-flash-latest`) with `thinkingConfig: { thinking_level: 'minimal' }`, `12s` per-attempt timeout, and live status callbacks (`onStatus`) + diagnostic logging (`src/services/diagnostics.ts`).
+3. Prompt instructs the model to **read printed placard/brand text first** (e.g., Precor, TECA Switching labels) and includes the user's **past discovered machine names** (`{ id, name, muscleGroups }[]`).
+4. Model returns strict JSON:
    - `matchedMachineId` (if the photo matches a previously used machine, preserving exact naming & continuous history), OR
-   - `matchedMachineId: null` + `proposedMachine` (`name`, `workoutDay`, `muscleGroups`, `weightStep`, conservative `suggestedStartWeight`, `minReps`–`maxReps`, `formCues`) which is saved directly to `db.machines` and starts Set 1 immediately.
-4. Optional `detectedWeightReading` pre-fills weight if the stack pin is clearly visible.
+   - `matchedMachineId: null` + `proposedMachine` (`name`, `workoutDay`, `muscleGroups`, `weightStep`, conservative `suggestedStartWeight`, `minReps`–`maxReps`, tailored `formCues`) which is saved directly to `db.machines` and starts Set 1 immediately.
+5. Optional `detectedWeightReading` pre-fills weight if the stack pin is clearly visible.
+6. Manual fallback uses `src/coaching/exerciseTips.ts` immediately for movement-specific muscle groups & form cues, plus optional background `fetchFormTipsByName` enrichment when a Gemini API key is configured.
 
 ---
 

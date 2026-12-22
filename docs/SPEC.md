@@ -12,12 +12,15 @@ LastRep is designed to stay completely out of your way in the gym with a **3-tab
 
 1. **Start Training**: Walk into the gym (default `SportCity`), verify `Upper` or `Lower` day (auto-alternating), and tap **Start Training**. LastRep immediately records `startedAt`.
 2. **Snap Machine Photo**: Walk to your first machine and tap **Take Machine Photo**.
-   - LastRep sends the compressed photo **along with the list of machine names discovered in your past workouts** to Gemini Vision (`gemini-flash-latest` with fallback to `gemini-3.6-flash` / `gemini-3.5-flash-lite`, BYOK in Settings).
-   - **No static machine catalog**: The model either selects an existing machine name from your past history or identifies a brand-new machine name (plus inferred muscles, weight increment, safe starting weight, rep band, and form cues).
-   - If offline or no Gemini key is set yet, a clean 1-field fallback lets you tap a past machine name or type a new one.
+   - LastRep compresses the photo (`768px` JPEG for fast gym uploads) and sends it **along with the list of machine names discovered in your past workouts** to Gemini Vision (`gemini-3.5-flash-lite` primary with `thinking_level: 'minimal'`, `12s` per-attempt timeout, and automatic fallback to `gemini-flash-lite-latest` / `gemini-flash-latest`, BYOK in Settings).
+   - Live step-by-step progress clues (compressed size, model called, elapsed time) show what the system is doing, with a 1-tap **Type name instead** button that cancels cleanly so a slow network never breaks your flow.
+   - Diagnostic timings, HTTP status codes, and errors (never API keys or raw images) are saved locally in **Settings → Diagnostics** with 1-tap copy to clipboard.
+   - **No static machine catalog**: The model reads placard/sticker labels first (e.g., Precor, TECA) and either selects an existing machine name from your past history or identifies a brand-new machine name with tailored form cues.
+   - If offline or no Gemini key is set yet (or a scan fails), a clean 1-field fallback lets you tap a past machine name or type a new one — `inferMachineMetadataFromName` immediately supplies movement-specific muscle groups, rep bands, and form cues, and enriches them with AI text-only tips in the background when a key is saved.
 3. **See Starting Weight & Reps → Record Set**:
    - The focused machine card shows your **Coach Target weight & reps** for Set 1 (based on past performance + injury guardrails) and big thumb-friendly `Weight` & `Actual Reps` steppers + compact Effort (`Easy` / `Solid` / `Hard`) and Comfort (`OK` / `Tight` / `Pain`) toggles.
-   - Tap **Record Set 1** → logs actual weight, actual reps, effort, pain, and starts the live **Rest Timer** measuring exact rest seconds until Set 2.
+   - Optional 1-tap **Start Set N** stops the rest timer cleanly (locking `actualRestSeconds`) and times the set itself (`startedAt`, `durationSeconds`).
+   - Tap **Record Set 1** (or **Finish & Record Set N**) → logs actual weight, actual reps, effort, pain, optional set duration, and starts the live **Rest Timer** measuring exact rest seconds until the next set.
    - Continue through Set 2, Set 3, etc.
 4. **Next Machine (Restart Loop)**:
    - Walk to your next machine and tap **Next Machine — Take Photo**.
@@ -36,7 +39,7 @@ LastRep is designed to stay completely out of your way in the gym with a **3-tab
   - `startedAt`, `completedAt`, `activeDurationSeconds`, `totalPauseSeconds`
   - `pauses[]` (`pausedAt`, `resumedAt`, `durationSeconds`)
   - Per machine (`ExerciseLog`): `machineId`, `machineNameSnapshot`, `identifiedBy` (`ai` | `manual`), `startedAt`, `completedAt`, `transitionSecondsFromPrev`, `coachSummary`
-  - Per set (`SetLog`): `setNumber`, `weight`, `reps`, `targetWeight`, `targetReps`, `effort`, `painLevel`, `painJoint`, `actualRestSeconds`, `isWarmup`, `loggedAt`
+  - Per set (`SetLog`): `setNumber`, `weight`, `reps`, `targetWeight`, `targetReps`, `effort`, `painLevel`, `painJoint`, `startedAt`, `durationSeconds`, `actualRestSeconds`, `isWarmup`, `loggedAt`
 
 ---
 
@@ -63,3 +66,4 @@ All progression and safety math runs locally in TypeScript (`src/coaching/engine
 | 2026-12-21 | Dynamic Machines Only | Removed static 40-machine catalog and pre-seeded machines. Machines are discovered solely from photos/history, feeding past machine names back to Gemini Vision for consistent matching |
 | 2026-12-21 | Full Timing & Pause Tracking | Automatically record session start/end, pauses, exact rest intervals between sets, and machine transition times |
 | 2026-12-21 | App Rebrand → LastRep | Renamed from Fitboy to **LastRep** (training-to-failure identity), updated PWA manifest, DB (`lastrep_db`), and backup filename (`lastrep-data.json`, backward-compatible with legacy `fitboy` backups) |
+| 2026-12-22 | Gym Field-Test Improvements | Fast `gemini-3.5-flash-lite` primary vision (`thinking_level: 'minimal'`, `768px` upload, `12s` timeout), live scan clues + copyable diagnostics, optional **Start Set** timer stopping rest accurately, and tailored manual exercise tips (`exerciseTips.ts` + background AI enrichment) |
