@@ -68,6 +68,12 @@ These ideas specifically leverage LastRep's **camera-first**, **BYOK Gemini mult
    - Helps tune warm-up sets, progression speed, and tendon recovery margins (e.g., 40+/50+ lifters benefit from slightly earlier deload nudges and extra elbow/shoulder care).
 4. **Optional Height & Biological Sex (completely optional)**
    - Improves initial machine weight guesses on first scan and relative strength context for global AI analysis.
+5. **Pre-Session Recovery Context (`Fresh` / `Normal` / `Tired`)**
+   - Already captured on `WorkoutSession.readiness`; wire `Tired` into `src/coaching/engine.ts` so it holds weight steady on rough days and correlates with sleep/recovery notes in AI Coach summaries.
+
+### How They Wire In (When Implemented)
+- Store all athlete context fields as optional properties on `UserProfile` (plus an optional `bodyMetrics` table for periodic bodyweight check-ins with a compact trend chart in `HistoryPage`).
+- Feed only populated fields into the local coaching engine (`src/coaching/engine.ts`) and your BYOK Gemini prompts (`recognize-machine.md`, `global-coach-analysis.md`, `exercise-history-advice.md`) — never into analytics.
 
 ### Explicitly Skip (Low Coaching Value / High Friction)
 - **Consumer scale body-fat %, tape measurements, calories/macros, BMI** — noisy, high logging burden, better handled by dedicated health apps.
