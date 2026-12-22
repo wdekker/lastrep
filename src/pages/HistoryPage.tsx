@@ -6,16 +6,27 @@ import {
   ChevronUp,
   Clock,
   Dumbbell,
+  Edit3,
   Flame,
   KeyRound,
   Loader2,
+  Merge,
   Pause,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Timer,
+  Trash2,
   Trophy,
 } from 'lucide-react';
+import {
+  mergeMachines,
+  softDeleteWorkout,
+  updateMachineDetails,
+  updateWorkoutNotes,
+  updateWorkoutSet,
+} from '../db/mutations';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import type {
   CheckIn,
   Machine,
@@ -71,7 +82,7 @@ export function HistoryPage({
   const completedWorkouts = useMemo(
     () =>
       workouts
-        .filter((w) => Boolean(w.completedAt))
+        .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
         .sort(
           (a, b) =>
             new Date(b.completedAt!).getTime() -
@@ -83,7 +94,7 @@ export function HistoryPage({
   const discoveredMachines = useMemo(
     () =>
       machines
-        .filter((m) => !m.archived)
+        .filter((m) => !m.archived && !m.deletedAt)
         .sort((a, b) => a.name.localeCompare(b.name)),
     [machines],
   );
@@ -105,6 +116,25 @@ export function HistoryPage({
   >({});
   const [loadingMachineAdvice, setLoadingMachineAdvice] = useState(false);
   const [machineAdviceError, setMachineAdviceError] = useState('');
+
+  // Machine management (rename / merge duplicates)
+  const [managingMachine, setManagingMachine] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [setupDraft, setSetupDraft] = useState('');
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const [confirmMerge, setConfirmMerge] = useState(false);
+  const [manageMsg, setManageMsg] = useState('');
+
+  // Workout editing & soft deletion
+  const [deleteWorkoutId, setDeleteWorkoutId] = useState<string | null>(null);
+  const [editingSet, setEditingSet] = useState<{
+    workoutId: string;
+    exerciseId: string;
+    setId: string;
+    weight: string;
+    reps: string;
+  } | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
 
   const apiKey = getStoredGeminiApiKey();
   const hasGeminiKey = Boolean(apiKey);
@@ -247,7 +277,9 @@ export function HistoryPage({
   const last28Days = useMemo(() => {
     const activeDates = new Set<string>();
     for (const c of checkIns) {
-      activeDates.add(new Date(c.checkedInAt).toISOString().slice(0, 10));
+      if (!c.deletedAt) {
+        activeDates.add(new Date(c.checkedInAt).toISOString().slice(0, 10));
+      }
     }
     for (const w of completedWorkouts) {
       activeDates.add(new Date(w.completedAt!).toISOString().slice(0, 10));
@@ -495,17 +527,119 @@ export function HistoryPage({
             </div>
           </div>
 
-          <select
-            value={effectiveMachineId}
-            onChange={(e) => setSelectedMachineId(e.target.value)}
-            className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm font-semibold text-fg focus:border-accent focus:outline-none"
-          >
-            {discoveredMachines.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          <div className="flex gap-2">
+            <select
+              value={effectiveMachineId}
+              onChange={(e) => {
+                setSelectedMachineId(e.target.value);
+                setManagingMachine(false);
+                setManageMsg('');
+              }}
+              className="min-w-0 flex-1 rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm font-semibold text-fg focus:border-accent focus:outline-none"
+            >
+              {discoveredMachines.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            {selectedMachine && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextOpen = !managingMachine;
+                  setManagingMachine(nextOpen);
+                  if (nextOpen) {
+                    setRenameDraft(selectedMachine.name);
+                    setSetupDraft(selectedMachine.setupNotes ?? '');
+                    const firstOther = discoveredMachines.find(
+                      (m) => m.id !== selectedMachine.id,
+                    );
+                    setMergeTargetId(firstOther?.id ?? '');
+                    setManageMsg('');
+                  }
+                }}
+                aria-label="Manage machine"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-3 text-xs font-bold ${
+                  managingMachine
+                    ? 'border-accent bg-accent/15 text-accent'
+                    : 'border-border bg-surface-2 text-muted hover:text-fg'
+                }`}
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                Manage
+              </button>
+            )}
+          </div>
+
+          {managingMachine && selectedMachine && (
+            <div className="space-y-3 rounded-2xl border border-border bg-surface-2/60 p-3 text-xs">
+              <div className="space-y-2">
+                <div className="font-bold text-fg">Rename or Update Setup</div>
+                <input
+                  type="text"
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  placeholder="Machine name"
+                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-fg"
+                />
+                <input
+                  type="text"
+                  value={setupDraft}
+                  onChange={(e) => setSetupDraft(e.target.value)}
+                  placeholder="Seat / pad setup note"
+                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-fg"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateMachineDetails(selectedMachine.id, {
+                      name: renameDraft,
+                      setupNotes: setupDraft,
+                    });
+                    setManageMsg('Saved machine details.');
+                  }}
+                  className="rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-accent-fg"
+                >
+                  Save Changes
+                </button>
+              </div>
+
+              {discoveredMachines.length > 1 && (
+                <div className="space-y-2 border-t border-border/70 pt-2.5">
+                  <div className="flex items-center gap-1.5 font-bold text-warn">
+                    <Merge className="h-3.5 w-3.5" />
+                    Merge Duplicate Into Another Machine
+                  </div>
+                  <div className="flex gap-2">
+                    <select
+                      value={mergeTargetId}
+                      onChange={(e) => setMergeTargetId(e.target.value)}
+                      className="min-w-0 flex-1 rounded-xl border border-border bg-surface px-2.5 py-2 text-xs text-fg"
+                    >
+                      {discoveredMachines
+                        .filter((m) => m.id !== selectedMachine.id)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!mergeTargetId}
+                      onClick={() => setConfirmMerge(true)}
+                      className="shrink-0 rounded-xl border border-warn/40 bg-warn/15 px-3 py-2 text-xs font-bold text-warn disabled:opacity-50"
+                    >
+                      Merge
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {manageMsg && <p className="text-xs text-success">{manageMsg}</p>}
+            </div>
+          )}
 
           <ProgressChart points={machineSeries} unit={profile.unit} />
 
@@ -666,31 +800,134 @@ export function HistoryPage({
                             )}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {ex.sets.map((s, idx) => (
-                            <span
-                              key={s.id}
-                              className="rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-fg"
-                            >
-                              {s.isWarmup ? 'W' : `#${idx + 1}`} {s.weight}
-                              {profile.unit}×{s.reps}
-                              {s.actualRestSeconds != null ||
-                              s.durationSeconds != null
-                                ? ` (${[
-                                    s.actualRestSeconds != null
-                                      ? `${formatDuration(s.actualRestSeconds)} rest`
-                                      : null,
-                                    s.durationSeconds != null
-                                      ? `${s.durationSeconds}s`
-                                      : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ')})`
-                                : ''}
-                            </span>
-                          ))}
+                          {ex.sets.map((s, idx) => {
+                            const isEditingThis =
+                              editingSet?.workoutId === w.id &&
+                              editingSet.exerciseId === ex.id &&
+                              editingSet.setId === s.id;
+                            if (isEditingThis && editingSet) {
+                              return (
+                                <form
+                                  key={s.id}
+                                  onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    await updateWorkoutSet(w.id, ex.id, s.id, {
+                                      weight: Number(editingSet.weight),
+                                      reps: Number(editingSet.reps),
+                                    });
+                                    setEditingSet(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-accent bg-surface px-1.5 py-1 text-[11px]"
+                                >
+                                  <input
+                                    type="number"
+                                    step="0.5"
+                                    min="0"
+                                    value={editingSet.weight}
+                                    onChange={(e) =>
+                                      setEditingSet({
+                                        ...editingSet,
+                                        weight: e.target.value,
+                                      })
+                                    }
+                                    className="w-12 rounded bg-surface-2 px-1 py-0.5 text-center font-mono text-fg"
+                                  />
+                                  <span className="text-muted">×</span>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    value={editingSet.reps}
+                                    onChange={(e) =>
+                                      setEditingSet({
+                                        ...editingSet,
+                                        reps: e.target.value,
+                                      })
+                                    }
+                                    className="w-10 rounded bg-surface-2 px-1 py-0.5 text-center font-mono text-fg"
+                                  />
+                                  <button
+                                    type="submit"
+                                    className="rounded bg-accent px-1.5 py-0.5 font-bold text-accent-fg"
+                                  >
+                                    OK
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingSet(null)}
+                                    className="px-1 text-muted"
+                                  >
+                                    ×
+                                  </button>
+                                </form>
+                              );
+                            }
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                title="Tap to edit weight or reps"
+                                onClick={() =>
+                                  setEditingSet({
+                                    workoutId: w.id,
+                                    exerciseId: ex.id,
+                                    setId: s.id,
+                                    weight: String(s.weight),
+                                    reps: String(s.reps),
+                                  })
+                                }
+                                className="rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-fg hover:border-accent"
+                              >
+                                {s.isWarmup ? 'W' : `#${idx + 1}`} {s.weight}
+                                {profile.unit}×{s.reps}
+                                {s.actualRestSeconds != null ||
+                                s.durationSeconds != null
+                                  ? ` (${[
+                                      s.actualRestSeconds != null
+                                        ? `${formatDuration(s.actualRestSeconds)} rest`
+                                        : null,
+                                      s.durationSeconds != null
+                                        ? `${s.durationSeconds}s`
+                                        : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')})`
+                                  : ''}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     ))}
+
+                    <div className="space-y-2 border-t border-border/60 pt-2.5">
+                      <input
+                        type="text"
+                        value={noteDrafts[w.id] ?? w.notes ?? ''}
+                        onChange={(e) =>
+                          setNoteDrafts((prev) => ({
+                            ...prev,
+                            [w.id]: e.target.value,
+                          }))
+                        }
+                        onBlur={() => {
+                          if (noteDrafts[w.id] !== undefined) {
+                            void updateWorkoutNotes(w.id, noteDrafts[w.id]);
+                          }
+                        }}
+                        placeholder="Add a session note (saved automatically)…"
+                        className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteWorkoutId(w.id)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[11px] font-semibold text-danger"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete Workout
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -727,6 +964,42 @@ export function HistoryPage({
           ))}
         </div>
       </section>
+
+      <ConfirmDialog
+        open={confirmMerge}
+        title="Merge duplicate machine?"
+        description={`All past sets recorded on "${selectedMachine?.name ?? ''}" will be moved into "${discoveredMachines.find((m) => m.id === mergeTargetId)?.name ?? ''}", and the duplicate entry will be archived.`}
+        confirmLabel="Merge Machines"
+        cancelLabel="Cancel"
+        tone="accent"
+        onCancel={() => setConfirmMerge(false)}
+        onConfirm={async () => {
+          setConfirmMerge(false);
+          if (selectedMachine && mergeTargetId) {
+            await mergeMachines(selectedMachine.id, mergeTargetId);
+            setSelectedMachineId(mergeTargetId);
+            setManagingMachine(false);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={deleteWorkoutId !== null}
+        title="Delete this workout?"
+        description="This removes the workout from your history and charts (with a sync tombstone so backups won't restore it)."
+        confirmLabel="Delete Workout"
+        cancelLabel="Cancel"
+        tone="danger"
+        onCancel={() => setDeleteWorkoutId(null)}
+        onConfirm={async () => {
+          const id = deleteWorkoutId;
+          setDeleteWorkoutId(null);
+          if (id) {
+            await softDeleteWorkout(id);
+            if (expandedWorkoutId === id) setExpandedWorkoutId(null);
+          }
+        }}
+      />
     </div>
   );
 }

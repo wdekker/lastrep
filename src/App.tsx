@@ -115,14 +115,14 @@ export default function App() {
   );
 
   const activeWorkout = useMemo(
-    () => workouts.find((w) => !w.completedAt),
+    () => workouts.find((w) => !w.completedAt && !w.deletedAt),
     [workouts],
   );
 
   const completedWorkouts = useMemo(
     () =>
       workouts
-        .filter((w) => Boolean(w.completedAt))
+        .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
         .sort(
           (a, b) =>
             new Date(b.completedAt!).getTime() -

@@ -82,6 +82,7 @@ export interface Machine {
   formCues: string[];
   photoDataUrl?: string;
   archived?: boolean;
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -138,6 +139,7 @@ export interface WorkoutSession {
   activeDurationSeconds?: number;
   exercises: ExerciseLog[];
   notes?: string;
+  deletedAt?: string;
   updatedAt: string;
 }
 
@@ -147,6 +149,7 @@ export interface CheckIn {
   checkedInAt: string;
   source: 'manual' | 'workout' | 'location';
   workoutId?: string;
+  deletedAt?: string;
   updatedAt: string;
 }
 

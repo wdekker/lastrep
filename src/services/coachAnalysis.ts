@@ -55,7 +55,7 @@ export function buildGlobalHistorySummary(params: {
 } {
   const { profile, machines, workouts, overview } = params;
   const completed = workouts
-    .filter((w) => Boolean(w.completedAt))
+    .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
     .sort(
       (a, b) =>
         new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime(),
@@ -97,7 +97,7 @@ export function buildGlobalHistorySummary(params: {
   const chronological = [...completed].reverse();
   const machineTrends: Array<Record<string, unknown>> = [];
 
-  for (const m of machines.filter((item) => !item.archived)) {
+  for (const m of machines.filter((item) => !item.archived && !item.deletedAt)) {
     const sessions = chronological
       .map((w) => ({
         date: (w.completedAt ?? w.startedAt).slice(0, 10),
@@ -187,7 +187,7 @@ export function buildExerciseHistorySummary(params: {
 } {
   const { machine, workouts, workoutDay } = params;
   const completed = workouts
-    .filter((w) => Boolean(w.completedAt))
+    .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
     .sort(
       (a, b) =>
         new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime(),

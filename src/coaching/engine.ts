@@ -222,7 +222,7 @@ function getMachineHistory(
   workouts: WorkoutSession[],
 ): MachineHistoryEntry[] {
   const completed = workouts
-    .filter((w) => Boolean(w.completedAt))
+    .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
     .sort(
       (a, b) =>
         new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime(),
@@ -245,7 +245,7 @@ function countRecentArmSets(
   now: Date,
 ): { weeklyArmSets: number; recentElbowPain: boolean; lastSessionHitArms: boolean } {
   const completed = workouts
-    .filter((w) => Boolean(w.completedAt))
+    .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
     .sort(
       (a, b) =>
         new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime(),
@@ -395,7 +395,7 @@ export function getMachineRecommendation({
 
   // 3. Return-after-break ramp (>14 days on this machine or >10 days overall)
   const completedAll = workouts
-    .filter((w) => Boolean(w.completedAt))
+    .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
     .sort(
       (a, b) =>
         new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime(),
@@ -579,7 +579,7 @@ export function getWeeklyCoachOverview({
   now?: Date;
 }): WeeklyCoachOverview {
   const completed = workouts
-    .filter((w) => Boolean(w.completedAt))
+    .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
     .sort(
       (a, b) =>
         new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime(),
@@ -596,7 +596,9 @@ export function getWeeklyCoachOverview({
     visitsByWeek.get(wk)!.add(dayKey);
   };
 
-  for (const c of checkIns) recordVisit(c.checkedInAt);
+  for (const c of checkIns) {
+    if (!c.deletedAt) recordVisit(c.checkedInAt);
+  }
   for (const w of completed) recordVisit(w.completedAt!);
 
   const thisWeekSessions = visitsByWeek.get(currentWeekKey)?.size ?? 0;

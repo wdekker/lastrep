@@ -236,7 +236,7 @@ export function TrainPage({
   const vibratedRestKeyRef = useRef<number | null>(null);
 
   const activeMachines = useMemo(
-    () => machines.filter((m) => !m.archived),
+    () => machines.filter((m) => !m.archived && !m.deletedAt),
     [machines],
   );
   const machinesById = useMemo(
