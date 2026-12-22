@@ -35,6 +35,11 @@ fitboy/
 │   │   ├── engine.test.ts      # Vitest unit tests (13 tests)
 │   │   ├── exerciseTips.ts     # Keyword movement-pattern matcher for tailored manual form cues
 │   │   └── exerciseTips.test.ts# Vitest unit tests (4 tests)
+│   ├── prompts/
+│   │   ├── recognize-machine.md# Standalone vision identification prompt (imported via ?raw)
+│   │   ├── form-tips-by-name.md# Standalone text-only form tips prompt (imported via ?raw)
+│   │   ├── index.ts            # Prompt template loader & variable renderer
+│   │   └── index.test.ts       # Vitest unit tests (3 tests)
 │   ├── services/
 │   │   ├── diagnostics.ts      # Rolling local diagnostic logger & copyable plain-text report
 │   │   ├── imageUtils.ts       # Client-side photo resize/compression

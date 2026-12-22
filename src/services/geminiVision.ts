@@ -6,6 +6,10 @@ import type {
   WeightUnit,
   WorkoutDay,
 } from '../types/models';
+import {
+  buildFormTipsByNamePrompt,
+  buildRecognizeMachinePrompt,
+} from '../prompts';
 import { logDiagnostic } from './diagnostics';
 import { stripDataUrlPrefix } from './imageUtils';
 
@@ -203,37 +207,10 @@ export async function recognizeMachineFromPhoto(
     unit,
   });
 
-  const prompt = [
-    'You are an expert strength coach and commercial gym equipment identifier.',
-    'STEP 1 — READ PLACARD TEXT FIRST: Look closely for any printed name, number, or brand label on the top shroud, sticker, or instruction placard (for example: Precor "Outer Thigh", "Glute Extension", TECA Switching "5 ARM CURL", "6 TRICEPS", Matrix, Technogym, Life Fitness).',
-    'STEP 2 — MATCH EXISTING HISTORY: Below are machine names the user has ALREADY used. If the photo matches one of them, set matchedMachineId to its exact id and keep its exact name. Otherwise set matchedMachineId to null.',
-    'STEP 3 — READ WEIGHT PIN: If you can clearly see the selected pin on a weight stack, set detectedWeightReading to that number, otherwise null.',
-    `Weight unit: ${unit}. Split: Upper = back, chest, shoulders, arms; Lower = legs, arms (arm isolation machines use workoutDay "both").`,
-    'Valid muscleGroups ONLY from: back, chest, shoulders, biceps, triceps, forearms, quads, hamstrings, glutes, calves, core.',
-    'Valid weightType ONLY from: pin_stack, plate_loaded, cable, dumbbell, bodyweight.',
-    'Include 2-3 specific, injury-safe formCues tailored to this exact machine.',
-    `Past machine names: ${JSON.stringify(knownMachineNames)}`,
-    'Return ONLY valid JSON with this exact shape:',
-    JSON.stringify({
-      matchedMachineId: 'string or null',
-      confidence: 'high | medium | low',
-      reason: 'Short 1-sentence explanation citing placard text or key visual cue',
-      detectedWeightReading: 'number or null',
-      proposedMachine: {
-        name: 'Clean machine name (e.g. Outer Thigh, Glute Extension, Arm Curl, Triceps)',
-        brand: 'Optional brand if visible (e.g. Precor, TECA, Matrix)',
-        workoutDay: 'upper | lower | both',
-        muscleGroups: ['chest'],
-        weightType: 'pin_stack',
-        weightStep: 5,
-        suggestedStartWeight: 25,
-        minReps: 8,
-        maxReps: 12,
-        targetSets: 3,
-        formCues: ['Specific cue 1', 'Specific cue 2', 'Specific cue 3'],
-      },
-    }),
-  ].join('\n');
+  const prompt = buildRecognizeMachinePrompt({
+    unit,
+    pastMachines: knownMachineNames,
+  });
 
   const contents = [
     {
@@ -514,20 +491,11 @@ export async function fetchFormTipsByName(
   }
 
   const startMs = Date.now();
-  const prompt = [
-    `Give concise, injury-safe gym setup and form tips for the machine "${machineName}" (user current day: ${workoutDay}, unit: ${unit}).`,
-    'Valid muscleGroups ONLY from: back, chest, shoulders, biceps, triceps, forearms, quads, hamstrings, glutes, calves, core.',
-    'Upper = back, chest, shoulders, arms; Lower = legs, arms (arm isolation machines use "both").',
-    'Return ONLY valid JSON with shape:',
-    JSON.stringify({
-      workoutDay: 'upper | lower | both',
-      muscleGroups: ['glutes'],
-      weightStep: 5,
-      minReps: 10,
-      maxReps: 15,
-      formCues: ['Specific cue 1', 'Specific cue 2', 'Specific cue 3'],
-    }),
-  ].join('\n');
+  const prompt = buildFormTipsByNamePrompt({
+    machineName,
+    workoutDay,
+    unit,
+  });
 
   let lastErr = '';
   for (const model of GEMINI_MODELS) {
