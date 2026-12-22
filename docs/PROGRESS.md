@@ -2,7 +2,7 @@
 
 > Tracks completed milestones, design iterations, verification results, and next steps so work can be resumed cleanly in any session.
 >
-> **Last updated:** 2026-12-21
+> **Last updated:** 2026-12-22
 
 ---
 
@@ -28,8 +28,17 @@ Following user review of the initial prototype, LastRep (formerly Fitboy) was st
 - [x] Extracted all LLM prompts into standalone Markdown files under `src/prompts/` (`recognize-machine.md`, `form-tips-by-name.md`) loaded at runtime via Vite `?raw` imports (`src/prompts/index.ts`)
 - [x] Added live Gemini API key validation (`GET /v1beta/models`) before saving in `Settings` with `Verified` / `Saved` / `Required for camera` status badge, pre-camera API key gating on `TrainPage`, and reset `setIdentifying(false)` in `!apiKey` guard (fixes stuck compression spinner when no key is set)
 - [x] Added LLM historical analysis & coaching advice (`src/services/coachAnalysis.ts` + `src/prompts/global-coach-analysis.md` + `src/prompts/exercise-history-advice.md`): global **AI Coach Analysis** card in `HistoryPage` and compact **History-Based AI Advice** right next to existing form cues in `TrainPage` and under `Machine Progress` in `HistoryPage`, with fingerprinted `localStorage` caching and shared `callGeminiJsonText` runner
-- [x] Updated Gemini Vision client (`src/services/geminiVision.ts`) to use `gemini-flash-latest` with automatic fallback (`gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash-lite-latest`) on `404`/`429`/`500`/`503` + 1-tap Retry button
-- [x] Updated `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, and `README.md`
+- [x] Completed full technical & functional improvements release across 10 atomic commits (2026-12-22):
+  1. GoatCounter analytics (`src/services/analytics.ts`, `dekker-dev.goatcounter.com`) + build-time CSP (`vite.config.ts`)
+  2. `ErrorBoundary`, safe IndexedDB init with Retry, live OS `system` theme listener, `ConfirmDialog`, and lazy-loaded `HistoryPage` & `SettingsPage`
+  3. Screen Wake Lock (`useWakeLock`), optional Web Audio rest-complete chime, and near-gym GPS distance check
+  4. Superset machine switching, `Pin read` weight badge, unilateral (`L/R`) machine flag, and workout readiness check-in
+  5. Editing past sets/notes, soft-deleting workouts, and renaming/merging duplicate machines (`src/db/mutations.ts`)
+  6. Sync `deletedAt` tombstones, `lastrep-workouts.csv` export, smaller `320px` (`0.65`) thumbnails, and opt-in silent Google Drive auto-sync
+  7. Customizable workout splits (`Upper / Lower`, `Push / Pull / Legs`, `Full Body`) across Onboarding, Settings, Train, History & Gemini Vision
+  8. Refactored `TrainPage.tsx` into modular components under `src/components/train/` with isolated timers
+  9. Added React Testing Library + `jsdom` UI tests (`TrainPage.test.tsx`, `ErrorBoundary.test.tsx`)
+  10. Updated `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, and `README.md`
 
 ---
 
@@ -37,17 +46,18 @@ Following user review of the initial prototype, LastRep (formerly Fitboy) was st
 
 - **2026-12-18**: Initial 6-step prototype verified (15/15 unit tests, PWA build passed, dark-mode preview verified).
 - **2026-12-21**: Camera-first refactor + dynamic machine discovery + session telemetry verified — **16/16 unit tests passed**, production PWA build succeeded cleanly (`dist/`), and end-to-end flow (`Onboarding → Start Training → Machine Identification → Target Weight & Reps → Record Set + Live Rest Timer → Pause/Resume → Stop Training → Summary → History`) verified in live preview with zero console/page errors. Added **Reset All Local Data** in `Settings` for easy clean starts.
+- **2026-12-22**: Full 10-commit improvements release verified — **9/9 test files (43/43 tests including React Testing Library UI tests)**, ESLint 0 errors/warnings, TypeScript clean, production subpath PWA build passing with CSP injected, and `npm run audit:prod` clean (0 high/critical runtime vulnerabilities).
 
 ---
 
 ## How to Resume in a Future Session
 
 Read these three files first for complete context:
-1. `docs/SPEC.md` — Camera-first UX loop, telemetry, and coaching/injury rules
-2. `docs/ARCHITECTURE.md` — Simplified 3-tab folder map, IndexedDB schema, Gemini matching & Drive sync
+1. `docs/SPEC.md` — Camera-first UX loop, splits, telemetry, and coaching/injury rules
+2. `docs/ARCHITECTURE.md` — Modular folder map, IndexedDB schema, Gemini matching, CSP, analytics & Drive sync
 3. `docs/PROGRESS.md` — Current status, verification log & backlog
 
 ## Potential Next Enhancements
-- Inline edit / merge / rename for discovered machines directly inside `HistoryPage`
-- Auto-sync to Google Drive right after tapping **Stop Training** (opt-in toggle)
-- Static deployment setup (Cloudflare Pages / GitHub Pages / Vercel) + Google Cloud OAuth Client ID for public release
+- Configure a public Google Cloud OAuth Client ID (`VITE_GOOGLE_CLIENT_ID`) for zero-setup Google Drive sync for all public users
+- Optional in-app rest-timer sound picker & haptic customization
+- Workout template hints or muscle-group balance summary on the History tab
