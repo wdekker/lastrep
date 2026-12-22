@@ -19,7 +19,6 @@ import {
   Plus,
   ShieldAlert,
   Sparkles,
-  Square,
   Timer,
   Trash2,
   X,
@@ -1114,10 +1113,11 @@ export function TrainPage({
           <button
             type="button"
             onClick={() => onStopTraining(activeWorkout)}
-            className="flex h-10 items-center gap-1 rounded-xl border border-danger/40 bg-danger/15 px-3 text-xs font-bold text-danger active:scale-95"
+            aria-label="Finish and save training"
+            className="flex h-10 items-center gap-1 rounded-xl border border-success/40 bg-success/15 px-3 text-xs font-bold text-success active:scale-95"
           >
-            <Square className="h-3.5 w-3.5 fill-current" />
-            Stop
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Finish
           </button>
         </div>
       </header>
