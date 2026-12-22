@@ -591,7 +591,10 @@ export function SettingsPage({
         </div>
         <p className="text-xs text-muted">
           Recent photo scan timings, model fallbacks, and errors (stored locally;
-          API keys and photos are never logged).
+          API keys and photos are never logged).{' '}
+          <span className="font-mono text-[10px] text-fg/70">
+            Build: {typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev'}
+          </span>
         </p>
 
         {diagLogs.length > 0 ? (
@@ -655,6 +658,24 @@ export function SettingsPage({
             Clear Logs
           </button>
         </div>
+        <button
+          type="button"
+          onClick={async () => {
+            if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+              try {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map((r) => r.update()));
+              } catch {
+                // Proceed to reload even if update check fails offline
+              }
+            }
+            window.location.reload();
+          }}
+          className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-accent/40 bg-accent/10 text-xs font-bold text-accent active:scale-95"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Reload Latest Version
+        </button>
         {diagCopiedMsg && (
           <p className="text-xs text-success">{diagCopiedMsg}</p>
         )}

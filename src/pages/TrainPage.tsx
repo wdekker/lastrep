@@ -493,6 +493,12 @@ export function TrainPage({
 
     setIdentifyError('');
     setAiBanner(null);
+    setPendingPhotoThumb(null);
+    setPendingAiImage(null);
+
+    scanAbortRef.current?.abort();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
 
     const started = Date.now();
     setScanStartedAtMs(started);
@@ -506,7 +512,10 @@ export function TrainPage({
         thumbMaxDimension: 400,
         quality: 0.72,
         timeoutMs: 6000,
+        onStep: appendScanStep,
       });
+      if (controller.signal.aborted) return;
+
       const compressMs = Date.now() - started;
       const approxKb = Math.round(
         ((prepared.aiDataUrl.length - 23) * 0.75) / 1024,
@@ -530,6 +539,7 @@ export function TrainPage({
           : `Photo ready (${approxKb} KB, ${compressMs}ms)`,
       );
     } catch (err) {
+      if (controller.signal.aborted) return;
       const errMsg =
         err instanceof Error ? err.message : 'Unknown compression error';
       logDiagnostic('vision', 'error', 'Failed to compress selected photo', {
@@ -537,6 +547,9 @@ export function TrainPage({
         mimeType: file.type || 'unknown',
         error: errMsg.slice(0, 140),
       });
+      if (scanAbortRef.current === controller) {
+        scanAbortRef.current = null;
+      }
       setIdentifying(false);
       setScanStartedAtMs(null);
       setIdentifyError(

@@ -69,8 +69,12 @@ export function formatDiagnosticReport(): string {
   const online =
     typeof navigator !== 'undefined' ? String(navigator.onLine) : 'unknown';
 
+  const buildId =
+    typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev';
+
   const header = [
     'LastRep Diagnostic Report',
+    `Build: ${buildId}`,
     `Generated: ${new Date().toISOString()}`,
     `Online: ${online}`,
     `User-Agent: ${ua}`,

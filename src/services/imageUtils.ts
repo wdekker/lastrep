@@ -16,6 +16,7 @@ export interface PrepareScanOptions {
   thumbMaxDimension?: number;
   quality?: number;
   timeoutMs?: number;
+  onStep?: (message: string) => void;
 }
 
 function fitDimensions(
@@ -166,10 +167,13 @@ export async function prepareScanImages(
   const quality = options?.quality ?? 0.72;
   const timeoutMs = options?.timeoutMs ?? 6000;
 
+  const onStep = options?.onStep;
+
   try {
     return await withTimeout(
       (async () => {
         try {
+          onStep?.('Decoding photo (bitmap)…');
           return await decodeWithBitmap(
             file,
             aiMaxDimension,
@@ -177,6 +181,7 @@ export async function prepareScanImages(
             quality,
           );
         } catch {
+          onStep?.('Decoding photo (fallback)…');
           return await decodeWithObjectUrl(
             file,
             aiMaxDimension,
@@ -191,6 +196,7 @@ export async function prepareScanImages(
   } catch (err) {
     // Graceful fallback for formats browsers can't draw to canvas (e.g. HEIC)
     if (file.size <= 4 * 1024 * 1024) {
+      onStep?.('Using raw photo fallback…');
       const rawDataUrl = await readFileAsDataUrl(file, 4000);
       return {
         aiDataUrl: rawDataUrl,

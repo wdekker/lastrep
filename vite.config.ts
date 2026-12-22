@@ -9,6 +9,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     base,
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(
+        env.VITE_BUILD_ID || `${new Date().toISOString().slice(0, 16).replace('T', ' ')}Z`,
+      ),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -55,6 +60,9 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
         },
       }),
     ],
