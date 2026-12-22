@@ -7,12 +7,14 @@ import {
   getWeeklyCoachOverview,
   roundToStep,
 } from './engine';
-import type {
-  CheckIn,
-  Machine,
-  SetLog,
-  UserProfile,
-  WorkoutSession,
+import {
+  getNextWorkoutDay,
+  getWorkoutDayLabel,
+  type CheckIn,
+  type Machine,
+  type SetLog,
+  type UserProfile,
+  type WorkoutSession,
 } from '../types/models';
 
 const baseProfile: UserProfile = {
@@ -393,5 +395,23 @@ describe('weekly coach overview', () => {
     expect(overview.weeklyStreak).toBe(2); // W50 and W49 met goal of 3
     expect(overview.consecutiveTrainingWeeks).toBe(5);
     expect(overview.deloadRecommended).toBe(true);
+  });
+
+  it('rotates workout days across all split types', () => {
+    expect(getNextWorkoutDay('upper_lower', 'upper')).toBe('lower');
+    expect(getNextWorkoutDay('upper_lower', 'lower')).toBe('upper');
+    expect(getNextWorkoutDay('upper_lower', 'push')).toBe('upper');
+
+    expect(getNextWorkoutDay('ppl', 'push')).toBe('pull');
+    expect(getNextWorkoutDay('ppl', 'pull')).toBe('legs');
+    expect(getNextWorkoutDay('ppl', 'legs')).toBe('push');
+    expect(getNextWorkoutDay('ppl', 'upper')).toBe('push');
+
+    expect(getNextWorkoutDay('full_body', 'full')).toBe('full');
+    expect(getNextWorkoutDay('full_body', 'lower')).toBe('full');
+
+    expect(getWorkoutDayLabel('push')).toBe('Push');
+    expect(getWorkoutDayLabel('full')).toBe('Full Body');
+    expect(getWorkoutDayLabel('upper')).toBe('Upper Body');
   });
 });

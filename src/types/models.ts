@@ -1,7 +1,8 @@
 export type WeightUnit = 'kg' | 'lb';
 export type ThemePreference = 'dark' | 'light' | 'system';
-export type WorkoutDay = 'upper' | 'lower';
-export type MachineDayTag = 'upper' | 'lower' | 'both';
+export type SplitType = 'upper_lower' | 'ppl' | 'full_body';
+export type WorkoutDay = 'upper' | 'lower' | 'push' | 'pull' | 'legs' | 'full';
+export type MachineDayTag = WorkoutDay | 'both';
 
 export type MuscleGroup =
   | 'back'
@@ -39,6 +40,7 @@ export interface UserProfile {
   displayName: string;
   unit: WeightUnit;
   weeklyGoal: number;
+  splitType?: SplitType;
   nextWorkoutDay: WorkoutDay;
   defaultRestSeconds: number;
   restChimeEnabled?: boolean;
@@ -201,3 +203,101 @@ export const JOINT_AREA_LABELS: Record<JointArea, string> = {
 };
 
 export const ARM_MUSCLES: MuscleGroup[] = ['biceps', 'triceps', 'forearms'];
+
+export interface SplitDayOption {
+  id: WorkoutDay;
+  label: string;
+  subtitle: string;
+}
+
+export interface SplitConfig {
+  id: SplitType;
+  label: string;
+  description: string;
+  days: SplitDayOption[];
+}
+
+export const SPLIT_CONFIGS: Record<SplitType, SplitConfig> = {
+  upper_lower: {
+    id: 'upper_lower',
+    label: 'Upper / Lower',
+    description: 'Alternating upper & lower body days',
+    days: [
+      {
+        id: 'upper',
+        label: 'Upper Body',
+        subtitle: 'Back · Chest · Shoulders · Arms',
+      },
+      {
+        id: 'lower',
+        label: 'Lower Body',
+        subtitle: 'Legs · Arms',
+      },
+    ],
+  },
+  ppl: {
+    id: 'ppl',
+    label: 'Push / Pull / Legs',
+    description: '3-day classic split rotation',
+    days: [
+      {
+        id: 'push',
+        label: 'Push',
+        subtitle: 'Chest · Shoulders · Triceps',
+      },
+      {
+        id: 'pull',
+        label: 'Pull',
+        subtitle: 'Back · Biceps · Rear Delts',
+      },
+      {
+        id: 'legs',
+        label: 'Legs',
+        subtitle: 'Quads · Hamstrings · Glutes · Calves',
+      },
+    ],
+  },
+  full_body: {
+    id: 'full_body',
+    label: 'Full Body',
+    description: 'Balanced total-body every session',
+    days: [
+      {
+        id: 'full',
+        label: 'Full Body',
+        subtitle: 'Legs · Back · Chest · Shoulders · Arms',
+      },
+    ],
+  },
+};
+
+export function getSplitConfig(splitType?: SplitType): SplitConfig {
+  return SPLIT_CONFIGS[splitType ?? 'upper_lower'];
+}
+
+export function getNextWorkoutDay(
+  splitType: SplitType,
+  currentDay: WorkoutDay,
+): WorkoutDay {
+  const days = getSplitConfig(splitType).days;
+  const idx = days.findIndex((d) => d.id === currentDay);
+  if (idx === -1) return days[0].id;
+  return days[(idx + 1) % days.length].id;
+}
+
+export function getWorkoutDayLabel(day: WorkoutDay): string {
+  switch (day) {
+    case 'upper':
+      return 'Upper Body';
+    case 'lower':
+      return 'Lower Body';
+    case 'push':
+      return 'Push';
+    case 'pull':
+      return 'Pull';
+    case 'legs':
+      return 'Legs';
+    case 'full':
+      return 'Full Body';
+  }
+}

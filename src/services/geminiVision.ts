@@ -218,7 +218,15 @@ const VALID_WEIGHT_TYPES: WeightType[] = [
   'bodyweight',
 ];
 
-const VALID_DAYS: MachineDayTag[] = ['upper', 'lower', 'both'];
+const VALID_DAYS: MachineDayTag[] = [
+  'upper',
+  'lower',
+  'push',
+  'pull',
+  'legs',
+  'full',
+  'both',
+];
 
 function buildAttemptController(
   timeoutMs: number,

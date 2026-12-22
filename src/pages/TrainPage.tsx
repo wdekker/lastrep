@@ -25,6 +25,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getSplitConfig,
+  getWorkoutDayLabel,
   JOINT_AREA_LABELS,
   type EffortLevel,
   type ExerciseLog,
@@ -143,7 +145,15 @@ export function TrainPage({
 }: TrainPageProps) {
   const [manualDayOverride, setManualDayOverride] =
     useState<WorkoutDay | null>(null);
-  const selectedDay = manualDayOverride ?? profile.nextWorkoutDay;
+  const splitConfig = getSplitConfig(profile.splitType);
+  const selectedDay =
+    manualDayOverride && splitConfig.days.some((d) => d.id === manualDayOverride)
+      ? manualDayOverride
+      : splitConfig.days.some((d) => d.id === profile.nextWorkoutDay)
+        ? profile.nextWorkoutDay
+        : splitConfig.days[0].id;
+  const selectedDayOption =
+    splitConfig.days.find((d) => d.id === selectedDay) ?? splitConfig.days[0];
   const setSelectedDay = (day: WorkoutDay) => setManualDayOverride(day);
 
   // Live 1s clock tick while training is active
@@ -998,10 +1008,8 @@ export function TrainPage({
               <div className="flex items-center gap-2 text-sm font-bold text-success">
                 <CheckCircle2 className="h-5 w-5" />
                 <span>
-                  {lastFinishedSummary.workoutDay === 'upper'
-                    ? 'Upper'
-                    : 'Lower'}{' '}
-                  Training Complete!
+                  {getWorkoutDayLabel(lastFinishedSummary.workoutDay)} Training
+                  Complete!
                 </span>
               </div>
               <button
@@ -1047,30 +1055,30 @@ export function TrainPage({
 
         {/* Main Start Training Hero Card */}
         <section className="rounded-3xl border border-border bg-gradient-to-b from-accent/15 via-surface to-surface p-6 text-center shadow-lg">
-          <div className="mx-auto inline-flex rounded-xl border border-border bg-surface-2 p-1 text-xs font-bold">
-            {(['upper', 'lower'] as WorkoutDay[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setSelectedDay(d)}
-                className={`rounded-lg px-4 py-1.5 capitalize transition-colors ${
-                  selectedDay === d
-                    ? 'bg-accent text-accent-fg'
-                    : 'text-muted hover:text-fg'
-                }`}
-              >
-                {d} Body
-              </button>
-            ))}
-          </div>
+          {splitConfig.days.length > 1 && (
+            <div className="mx-auto inline-flex flex-wrap justify-center rounded-xl border border-border bg-surface-2 p-1 text-xs font-bold">
+              {splitConfig.days.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => setSelectedDay(d.id)}
+                  className={`rounded-lg px-3.5 py-1.5 transition-colors ${
+                    selectedDay === d.id
+                      ? 'bg-accent text-accent-fg'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-fg">
-            {selectedDay === 'upper' ? 'Upper Day' : 'Lower Day'}
+            {selectedDayOption.label}
           </h2>
           <p className="mt-1 text-xs text-muted">
-            {selectedDay === 'upper'
-              ? 'Back · Chest · Shoulders · Arms'
-              : 'Legs · Arms'}
+            {selectedDayOption.subtitle}
           </p>
 
           <div className="mt-4 flex items-center justify-center gap-1.5">
@@ -1251,7 +1259,7 @@ export function TrainPage({
           />
           <div>
             <div className="flex items-center gap-1.5 text-sm font-extrabold capitalize text-fg">
-              <span>{activeWorkout.workoutDay}</span>
+              <span>{getWorkoutDayLabel(activeWorkout.workoutDay)}</span>
               <span className="font-mono text-xs font-semibold text-accent">
                 {formatDuration(sessionStats?.activeDurationSeconds ?? 0)}
               </span>

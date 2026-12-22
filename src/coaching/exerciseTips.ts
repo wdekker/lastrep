@@ -300,9 +300,11 @@ export function inferMachineMetadataFromName(
   return {
     workoutDay: fallbackDay,
     muscleGroups:
-      fallbackDay === 'upper'
+      fallbackDay === 'upper' || fallbackDay === 'push' || fallbackDay === 'pull'
         ? ['chest', 'back', 'shoulders']
-        : ['quads', 'hamstrings', 'glutes'],
+        : fallbackDay === 'full'
+          ? ['quads', 'back', 'chest']
+          : ['quads', 'hamstrings', 'glutes'],
     weightType: 'pin_stack',
     weightStep: 5,
     defaultWeight: 25,

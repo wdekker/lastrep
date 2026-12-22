@@ -12,13 +12,15 @@ import { BottomNav, type AppTab } from './components/BottomNav';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
 import { TrainPage } from './pages/TrainPage';
-import type {
-  CheckIn,
-  Gym,
-  Machine,
-  UserProfile,
-  WorkoutDay,
-  WorkoutSession,
+import {
+  getNextWorkoutDay,
+  getSplitConfig,
+  type CheckIn,
+  type Gym,
+  type Machine,
+  type UserProfile,
+  type WorkoutDay,
+  type WorkoutSession,
 } from './types/models';
 
 const HistoryPage = lazy(() =>
@@ -208,8 +210,10 @@ export default function App() {
       activeDurationSeconds: stats.activeDurationSeconds,
     };
 
-    const nextDay: WorkoutDay =
-      session.workoutDay === 'upper' ? 'lower' : 'upper';
+    const nextDay: WorkoutDay = getNextWorkoutDay(
+      profile?.splitType ?? 'upper_lower',
+      session.workoutDay,
+    );
 
     await db.transaction(
       'rw',
@@ -391,11 +395,14 @@ export default function App() {
           defaultGymName={defaultGym?.name ?? 'SportCity'}
           onComplete={async (values) => {
             const now = new Date().toISOString();
+            const splitFirstDay = getSplitConfig(values.splitType).days[0].id;
             await db.profile.put({
               ...profile,
               displayName: values.displayName,
               unit: values.unit,
               weeklyGoal: values.weeklyGoal,
+              splitType: values.splitType,
+              nextWorkoutDay: splitFirstDay,
               jointSensitivities: values.jointSensitivities,
               onboardingCompleted: true,
               updatedAt: now,

@@ -28,8 +28,10 @@ import {
 } from '../services/diagnostics';
 import {
   JOINT_AREA_LABELS,
+  SPLIT_CONFIGS,
   type Gym,
   type JointArea,
+  type SplitType,
   type ThemePreference,
   type UserProfile,
   type WeightUnit,
@@ -304,6 +306,36 @@ export function SettingsPage({
               ))}
             </select>
           </div>
+        </div>
+
+        {/* Workout Split */}
+        <div>
+          <span className="mb-1 block text-xs text-muted">Workout Split</span>
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface-2 p-1">
+            {(Object.keys(SPLIT_CONFIGS) as SplitType[]).map((s) => {
+              const active = (profile.splitType ?? 'upper_lower') === s;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() =>
+                    onUpdateProfile({
+                      splitType: s,
+                      nextWorkoutDay: SPLIT_CONFIGS[s].days[0].id,
+                    })
+                  }
+                  className={`rounded-lg px-2 py-2 text-[11px] font-bold leading-tight transition-colors ${
+                    active ? 'bg-accent text-accent-fg' : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  {SPLIT_CONFIGS[s].label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[11px] text-muted">
+            {SPLIT_CONFIGS[profile.splitType ?? 'upper_lower'].description}
+          </p>
         </div>
 
         {/* Save Gym GPS */}

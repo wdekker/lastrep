@@ -27,11 +27,12 @@ import {
   updateWorkoutSet,
 } from '../db/mutations';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import type {
-  CheckIn,
-  Machine,
-  UserProfile,
-  WorkoutSession,
+import {
+  getWorkoutDayLabel,
+  type CheckIn,
+  type Machine,
+  type UserProfile,
+  type WorkoutSession,
 } from '../types/models';
 import {
   computeSessionStats,
@@ -199,7 +200,9 @@ export function HistoryPage({
       workouts,
       profile,
       workoutDay:
-        selectedMachine.workoutDay === 'lower' ? 'lower' : 'upper',
+        selectedMachine.workoutDay === 'both'
+          ? 'upper'
+          : selectedMachine.workoutDay,
     });
   }, [selectedMachine, workouts, profile]);
 
@@ -254,7 +257,9 @@ export function HistoryPage({
         workouts,
         profile,
         workoutDay:
-          selectedMachine.workoutDay === 'lower' ? 'lower' : 'upper',
+        selectedMachine.workoutDay === 'both'
+          ? 'upper'
+          : selectedMachine.workoutDay,
         apiKey,
       });
       if (advice) {
@@ -725,8 +730,8 @@ export function HistoryPage({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-extrabold capitalize text-fg">
-                        {w.workoutDay} Body
+                      <span className="text-sm font-extrabold text-fg">
+                        {getWorkoutDayLabel(w.workoutDay)}
                       </span>
                       {w.isDeload && (
                         <span className="rounded bg-warn/15 px-1.5 py-0.5 text-[10px] font-bold text-warn">

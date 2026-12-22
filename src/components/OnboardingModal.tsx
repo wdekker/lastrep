@@ -3,7 +3,9 @@ import { Camera, Check, ShieldCheck } from 'lucide-react';
 import { LastRepLogo } from './LastRepLogo';
 import {
   JOINT_AREA_LABELS,
+  SPLIT_CONFIGS,
   type JointArea,
+  type SplitType,
   type UserProfile,
   type WeightUnit,
 } from '../types/models';
@@ -16,6 +18,7 @@ interface OnboardingModalProps {
     gymName: string;
     unit: WeightUnit;
     weeklyGoal: number;
+    splitType: SplitType;
     jointSensitivities: JointArea[];
   }) => Promise<void>;
 }
@@ -40,6 +43,9 @@ export function OnboardingModal({
   const [gymName, setGymName] = useState(defaultGymName || 'SportCity');
   const [unit, setUnit] = useState<WeightUnit>(profile.unit);
   const [weeklyGoal, setWeeklyGoal] = useState(profile.weeklyGoal);
+  const [splitType, setSplitType] = useState<SplitType>(
+    profile.splitType ?? 'upper_lower',
+  );
   const [joints, setJoints] = useState<JointArea[]>(profile.jointSensitivities);
   const [saving, setSaving] = useState(false);
 
@@ -58,6 +64,7 @@ export function OnboardingModal({
         gymName: gymName.trim() || 'SportCity',
         unit,
         weeklyGoal,
+        splitType,
         jointSensitivities: joints,
       });
     } finally {
@@ -164,13 +171,35 @@ export function OnboardingModal({
             </div>
           </div>
 
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-muted">
+              Training Split
+            </span>
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface-2 p-1">
+              {(Object.keys(SPLIT_CONFIGS) as SplitType[]).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSplitType(s)}
+                  className={`rounded-lg px-2 py-2 text-[11px] font-semibold leading-tight transition-colors ${
+                    splitType === s
+                      ? 'bg-accent text-accent-fg'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  {SPLIT_CONFIGS[s].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="flex items-start gap-2.5 rounded-2xl border border-border bg-surface-2/60 p-3 text-xs text-muted">
             <Camera className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
             <span>
               <strong className="text-fg">No setup lists needed:</strong> Walk
               up to any machine, take a photo, and LastRep learns your machines
-              automatically across alternating <strong>Upper</strong> &amp;{' '}
-              <strong>Lower</strong> days.
+              automatically across your{' '}
+              <strong>{SPLIT_CONFIGS[splitType].label}</strong> rotation.
             </span>
           </div>
 
