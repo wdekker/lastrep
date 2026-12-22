@@ -1,17 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, createId } from './db/database';
-import { ensureInitialData } from './db/seed';
+import { ensureInitialData, resetSeedCache } from './db/seed';
 import {
   computeSessionStats,
   getWeeklyCoachOverview,
 } from './coaching/engine';
 import { trackEvent, trackTabView } from './services/analytics';
 import { BottomNav, type AppTab } from './components/BottomNav';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
 import { TrainPage } from './pages/TrainPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { SettingsPage } from './pages/SettingsPage';
 import type {
   CheckIn,
   Gym,
@@ -21,6 +20,13 @@ import type {
   WorkoutSession,
 } from './types/models';
 
+const HistoryPage = lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+
 const EMPTY_GYMS: Gym[] = [];
 const EMPTY_MACHINES: Machine[] = [];
 const EMPTY_WORKOUTS: WorkoutSession[] = [];
@@ -28,7 +34,11 @@ const EMPTY_CHECKINS: CheckIn[] = [];
 
 export default function App() {
   const [ready, setReady] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('train');
+  const [confirmCancelWorkoutId, setConfirmCancelWorkoutId] = useState<
+    string | null
+  >(null);
   const [lastFinishedSummary, setLastFinishedSummary] = useState<{
     workoutDay: WorkoutDay;
     activeDurationSeconds: number;
@@ -38,8 +48,38 @@ export default function App() {
     avgRestSeconds: number | null;
   } | null>(null);
 
+  const runInit = () => {
+    setInitError(null);
+    resetSeedCache();
+    ensureInitialData()
+      .then(() => setReady(true))
+      .catch((err) => {
+        setInitError(
+          err instanceof Error
+            ? err.message
+            : 'Could not open local IndexedDB storage.',
+        );
+      });
+  };
+
   useEffect(() => {
-    ensureInitialData().then(() => setReady(true));
+    let active = true;
+    ensureInitialData()
+      .then(() => {
+        if (active) setReady(true);
+      })
+      .catch((err) => {
+        if (active) {
+          setInitError(
+            err instanceof Error
+              ? err.message
+              : 'Could not open local IndexedDB storage.',
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const profile = useLiveQuery(() => db.profile.get('default'), []);
@@ -48,20 +88,25 @@ export default function App() {
   const workouts = useLiveQuery(() => db.workouts.toArray(), [], EMPTY_WORKOUTS);
   const checkIns = useLiveQuery(() => db.checkIns.toArray(), [], EMPTY_CHECKINS);
 
-  // Apply theme to <html>
+  // Apply theme to <html> and subscribe to live OS changes in 'system' mode
   useEffect(() => {
     const theme = profile?.theme ?? 'dark';
     const root = document.documentElement;
     if (theme === 'dark') {
       root.classList.add('dark');
-    } else if (theme === 'light') {
-      root.classList.remove('dark');
-    } else {
-      const prefersDark = window.matchMedia(
-        '(prefers-color-scheme: dark)',
-      ).matches;
-      root.classList.toggle('dark', prefersDark);
+      return;
     }
+    if (theme === 'light') {
+      root.classList.remove('dark');
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    root.classList.toggle('dark', mq.matches);
+    const handler = (event: MediaQueryListEvent) => {
+      root.classList.toggle('dark', event.matches);
+    };
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
   }, [profile?.theme]);
 
   const defaultGym = useMemo(
@@ -129,9 +174,7 @@ export default function App() {
       );
 
     if (cleanedExercises.length === 0) {
-      if (confirm('No sets were recorded yet. Cancel this training?')) {
-        await db.workouts.delete(session.id);
-      }
+      setConfirmCancelWorkoutId(session.id);
       return;
     }
 
@@ -196,6 +239,32 @@ export default function App() {
     trackEvent('workout-finished');
   };
 
+  if (initError) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-bg px-4 text-fg">
+        <div className="w-full max-w-sm space-y-3 rounded-3xl border border-danger/40 bg-surface p-5 text-center">
+          <h1 className="text-base font-extrabold text-fg">
+            Storage Unavailable
+          </h1>
+          <p className="text-xs text-muted">
+            LastRep stores workouts locally in IndexedDB. Private browsing or
+            restricted browser storage may be blocking it.
+          </p>
+          <p className="rounded-xl bg-surface-2 px-3 py-2 font-mono text-[11px] text-danger">
+            {initError}
+          </p>
+          <button
+            type="button"
+            onClick={runInit}
+            className="h-11 w-full rounded-2xl bg-accent text-xs font-bold text-accent-fg"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!ready || !profile || !weeklyOverview) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-bg text-sm text-muted">
@@ -230,38 +299,54 @@ export default function App() {
         )}
 
         {activeTab === 'history' && (
-          <HistoryPage
-            profile={profile}
-            machines={machines}
-            workouts={workouts}
-            checkIns={checkIns}
-            overview={weeklyOverview}
-            onOpenSettings={() => setActiveTab('settings')}
-          />
+          <Suspense
+            fallback={
+              <div className="flex min-h-[50dvh] items-center justify-center text-xs text-muted">
+                Loading history…
+              </div>
+            }
+          >
+            <HistoryPage
+              profile={profile}
+              machines={machines}
+              workouts={workouts}
+              checkIns={checkIns}
+              overview={weeklyOverview}
+              onOpenSettings={() => setActiveTab('settings')}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'settings' && (
-          <SettingsPage
-            profile={profile}
-            gym={defaultGym}
-            onUpdateProfile={async (patch: Partial<UserProfile>) => {
-              await db.profile.put({
-                ...profile,
-                ...patch,
-                updatedAt: new Date().toISOString(),
-              });
-            }}
-            onUpdateGym={async (gymId: string, patch: Partial<Gym>) => {
-              const g = await db.gyms.get(gymId);
-              if (g) {
-                await db.gyms.put({
-                  ...g,
+          <Suspense
+            fallback={
+              <div className="flex min-h-[50dvh] items-center justify-center text-xs text-muted">
+                Loading settings…
+              </div>
+            }
+          >
+            <SettingsPage
+              profile={profile}
+              gym={defaultGym}
+              onUpdateProfile={async (patch: Partial<UserProfile>) => {
+                await db.profile.put({
+                  ...profile,
                   ...patch,
                   updatedAt: new Date().toISOString(),
                 });
-              }
-            }}
-          />
+              }}
+              onUpdateGym={async (gymId: string, patch: Partial<Gym>) => {
+                const g = await db.gyms.get(gymId);
+                if (g) {
+                  await db.gyms.put({
+                    ...g,
+                    ...patch,
+                    updatedAt: new Date().toISOString(),
+                  });
+                }
+              }}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -272,6 +357,23 @@ export default function App() {
           trackTabView(tab);
         }}
         hasActiveWorkout={Boolean(activeWorkout)}
+      />
+
+      <ConfirmDialog
+        open={confirmCancelWorkoutId !== null}
+        title="Cancel this training?"
+        description="No sets were recorded yet. Canceling will discard this empty session."
+        confirmLabel="Cancel Training"
+        cancelLabel="Keep Training"
+        tone="danger"
+        onCancel={() => setConfirmCancelWorkoutId(null)}
+        onConfirm={async () => {
+          const id = confirmCancelWorkoutId;
+          setConfirmCancelWorkoutId(null);
+          if (id) {
+            await db.workouts.delete(id);
+          }
+        }}
       />
 
       {!profile.onboardingCompleted && (

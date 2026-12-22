@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { db } from '../db/database';
 import { ensureInitialData, resetSeedCache } from '../db/seed';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import {
   clearDiagnosticLogs,
   formatDiagnosticReport,
@@ -98,6 +99,7 @@ export function SettingsPage({
   const [savingLoc, setSavingLoc] = useState(false);
   const [diagLogs, setDiagLogs] = useState(() => getDiagnosticLogs());
   const [diagCopiedMsg, setDiagCopiedMsg] = useState('');
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -740,31 +742,7 @@ export function SettingsPage({
       <div className="flex flex-col items-center gap-3 py-2">
         <button
           type="button"
-          onClick={async () => {
-            if (
-              !confirm(
-                'Clear all local workouts, machines, and check-ins on this device? (Export a JSON backup first if you want to keep them.)',
-              )
-            ) {
-              return;
-            }
-            await db.transaction(
-              'rw',
-              [db.profile, db.gyms, db.machines, db.workouts, db.checkIns],
-              async () => {
-                await Promise.all([
-                  db.profile.clear(),
-                  db.gyms.clear(),
-                  db.machines.clear(),
-                  db.workouts.clear(),
-                  db.checkIns.clear(),
-                ]);
-              },
-            );
-            resetSeedCache();
-            await ensureInitialData();
-            setSyncMsg('Cleared all local data and reset LastRep.');
-          }}
+          onClick={() => setShowResetConfirm(true)}
           className="inline-flex items-center gap-1.5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2 text-xs font-semibold text-danger active:scale-95"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -776,6 +754,35 @@ export function SettingsPage({
           <span>LastRep · 100% Client-Side PWA · Your data stays yours</span>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showResetConfirm}
+        title="Reset all local data?"
+        description="This permanently clears all workouts, machines, and check-ins stored on this device. Export a JSON backup first if you want to keep them."
+        confirmLabel="Reset Data"
+        cancelLabel="Cancel"
+        tone="danger"
+        onCancel={() => setShowResetConfirm(false)}
+        onConfirm={async () => {
+          setShowResetConfirm(false);
+          await db.transaction(
+            'rw',
+            [db.profile, db.gyms, db.machines, db.workouts, db.checkIns],
+            async () => {
+              await Promise.all([
+                db.profile.clear(),
+                db.gyms.clear(),
+                db.machines.clear(),
+                db.workouts.clear(),
+                db.checkIns.clear(),
+              ]);
+            },
+          );
+          resetSeedCache();
+          await ensureInitialData();
+          setSyncMsg('Cleared all local data and reset LastRep.');
+        }}
+      />
     </div>
   );
 }
