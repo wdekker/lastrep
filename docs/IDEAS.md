@@ -52,3 +52,23 @@ These ideas specifically leverage LastRep's **camera-first**, **BYOK Gemini mult
    - Zero backend or social network: generate a crisp dark-mode milestone image locally on `<canvas>` (e.g. monthly tonnage, streak, biggest machine PR) shareable via Web Share API to WhatsApp or friends.
 10. **Shareable Gym Machine Pack (Stripped of Personal Data)**
     - Export *only* your discovered gym's machine metadata (names, brands, weight steps, form cues — zero weights, logs, or personal info) as a tiny JSON or QR share so a friend at the same gym starts with your club's machines pre-named.
+
+---
+
+## 3. Optional Body Metrics & Athlete Context (For Smarter Coaching)
+
+> Principle: **Keep 100% optional and low-friction.** Never block workouts or turn LastRep into a calorie/scale tracker — only collect metrics that genuinely improve starting weights, progression math, injury prevention, or AI Coach advice.
+
+### High-Signal Metrics Worth Adding Later
+1. **Training Goal** (`Strength & Muscle` | `Fat Loss / Maintain` | `Longevity & Joint Health` | `Rehab / Return`)
+   - One-time profile pick; dramatically improves AI coaching and local deload/rep-band tuning (e.g., holding strength during a fat-loss cut is a win, not a stall).
+2. **Bodyweight (Profile + optional periodic log)**
+   - Calibrates conservative starting weights on brand-new machines, enables accurate bodyweight/assisted machine tracking (dips, pull-ups), provides relative-strength context for the AI Coach, and correlates weight loss/gain with strength trends.
+3. **Experience Level (`Beginner` | `Intermediate` | `Experienced`) & Optional Age Band**
+   - Helps tune warm-up sets, progression speed, and tendon recovery margins (e.g., 40+/50+ lifters benefit from slightly earlier deload nudges and extra elbow/shoulder care).
+4. **Optional Height & Biological Sex (completely optional)**
+   - Improves initial machine weight guesses on first scan and relative strength context for global AI analysis.
+
+### Explicitly Skip (Low Coaching Value / High Friction)
+- **Consumer scale body-fat %, tape measurements, calories/macros, BMI** — noisy, high logging burden, better handled by dedicated health apps.
+- **Direct Apple Health / Google Health Connect sync** — unavailable to pure client-side web PWAs without a native app wrapper.
