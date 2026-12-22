@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildExerciseHistoryAdvicePrompt,
   buildFormTipsByNamePrompt,
+  buildGlobalCoachAnalysisPrompt,
   buildRecognizeMachinePrompt,
   renderPrompt,
 } from './index';
@@ -35,6 +37,36 @@ describe('prompt templates', () => {
     expect(prompt).toContain('TECA Triceps');
     expect(prompt).toContain('user current day: upper');
     expect(prompt).toContain('unit: lb');
+    expect(prompt).not.toMatch(/\{\{\w+\}\}/);
+  });
+
+  it('builds the global-coach-analysis prompt from markdown with all variables injected', () => {
+    const prompt = buildGlobalCoachAnalysisPrompt({
+      profile: { unit: 'kg', weeklyGoal: 3 },
+      weeklyOverview: { weeklyStreak: 2, weeklyArmSets: 9 },
+      recentWorkouts: [{ date: '2026-12-20', day: 'upper' }],
+      machineTrends: [{ name: 'Outer Thigh', latestWeight: 40 }],
+    });
+
+    expect(prompt).toContain('"weeklyGoal":3');
+    expect(prompt).toContain('"weeklyArmSets":9');
+    expect(prompt).toContain('"name":"Outer Thigh"');
+    expect(prompt).not.toMatch(/\{\{\w+\}\}/);
+  });
+
+  it('builds the exercise-history-advice prompt from markdown with all variables injected', () => {
+    const prompt = buildExerciseHistoryAdvicePrompt({
+      machine: { name: 'Arm Curl', weightStep: 5 },
+      unit: 'kg',
+      workoutDay: 'lower',
+      jointSensitivities: ['elbow'],
+      historySessions: [{ date: '2026-12-18', sets: [{ weight: 15, reps: 12 }] }],
+    });
+
+    expect(prompt).toContain('"name":"Arm Curl"');
+    expect(prompt).toContain('Today\'s workout day: lower');
+    expect(prompt).toContain('["elbow"]');
+    expect(prompt).toContain('"weight":15');
     expect(prompt).not.toMatch(/\{\{\w+\}\}/);
   });
 });

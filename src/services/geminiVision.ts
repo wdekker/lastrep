@@ -588,38 +588,38 @@ export async function recognizeMachineFromPhoto(
 }
 
 /**
- * Fast text-only lookup to enrich a manually entered machine name with
- * machine-specific form cues and target muscles (never blocks workout flow).
+ * Shared text-only JSON Gemini runner reusing our fast Flash-Lite model order,
+ * minimal thinking config, per-attempt timeout, and diagnostic logging.
  */
-export async function fetchFormTipsByName(
-  machineName: string,
-  workoutDay: WorkoutDay,
-  apiKey: string,
-  unit: WeightUnit = 'kg',
-): Promise<FormTipsResult> {
-  const trimmedKey = apiKey.trim();
+export async function callGeminiJsonText(params: {
+  prompt: string;
+  apiKey: string;
+  category: 'vision' | 'workout';
+  label: string;
+  timeoutMs?: number;
+}): Promise<{ text: string; modelUsed: string; elapsedMs: number }> {
+  const trimmedKey = params.apiKey.trim();
   if (!trimmedKey) {
     throw new Error('No Gemini API key configured.');
   }
 
-  const startMs = Date.now();
-  const prompt = buildFormTipsByNamePrompt({
-    machineName,
-    workoutDay,
-    unit,
-  });
-
+  const timeoutMs = params.timeoutMs ?? TIPS_ATTEMPT_TIMEOUT_MS;
+  const startAllMs = Date.now();
+  let lastStatus = 0;
+  let lastTimedOut = false;
   let lastErr = '';
+
   for (const model of GEMINI_MODELS) {
     for (const useMinimalThinking of [true, false]) {
-      const attempt = buildAttemptController(TIPS_ATTEMPT_TIMEOUT_MS);
+      const attemptStart = Date.now();
+      const attempt = buildAttemptController(timeoutMs);
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ parts: [{ text: params.prompt }] }],
             generationConfig: buildGenerationConfig(useMinimalThinking),
           }),
           signal: attempt.controller.signal,
@@ -627,47 +627,26 @@ export async function fetchFormTipsByName(
 
         if (res.ok) {
           const payload = await res.json();
-          const cleaned = extractResponseText(payload);
-          const parsed = JSON.parse(cleaned) as Partial<FormTipsResult>;
-          const muscles = Array.isArray(parsed.muscleGroups)
-            ? parsed.muscleGroups.filter((m): m is MuscleGroup =>
-                VALID_MUSCLES.includes(m as MuscleGroup),
-              )
-            : [];
-          const cues = Array.isArray(parsed.formCues)
-            ? parsed.formCues.map(String).filter(Boolean).slice(0, 3)
-            : [];
-          if (cues.length === 0) {
-            throw new Error('No form cues returned.');
-          }
-          logDiagnostic('vision', 'info', 'Fetched AI form tips by name', {
-            machineName,
+          const text = extractResponseText(payload);
+          const elapsedMs = Date.now() - startAllMs;
+          logDiagnostic(params.category, 'info', `${params.label} succeeded`, {
             model,
-            elapsedMs: Date.now() - startMs,
+            elapsedMs,
           });
-          return {
-            workoutDay: VALID_DAYS.includes(parsed.workoutDay as MachineDayTag)
-              ? (parsed.workoutDay as MachineDayTag)
-              : workoutDay,
-            muscleGroups: muscles.length > 0 ? muscles : ['core'],
-            weightStep:
-              typeof parsed.weightStep === 'number' && parsed.weightStep > 0
-                ? parsed.weightStep
-                : 5,
-            minReps:
-              typeof parsed.minReps === 'number' && parsed.minReps >= 4
-                ? parsed.minReps
-                : 8,
-            maxReps:
-              typeof parsed.maxReps === 'number' && parsed.maxReps >= 6
-                ? parsed.maxReps
-                : 12,
-            formCues: cues,
-            modelUsed: model,
-          };
+          return { text, modelUsed: model, elapsedMs };
         }
 
+        lastStatus = res.status;
+        lastTimedOut = false;
         lastErr = await res.text().catch(() => '');
+
+        logDiagnostic(params.category, 'warn', `${params.label} non-OK status`, {
+          model,
+          status: res.status,
+          elapsedMs: Date.now() - attemptStart,
+          error: lastErr.slice(0, 140),
+        });
+
         if (
           useMinimalThinking &&
           res.status === 400 &&
@@ -677,18 +656,104 @@ export async function fetchFormTipsByName(
         }
         break;
       } catch (err) {
-        lastErr = err instanceof Error ? err.message : 'Request failed';
+        lastTimedOut = attempt.didTimeout();
+        lastStatus = lastTimedOut ? 408 : 0;
+        lastErr = lastTimedOut
+          ? `Timed out after ${Math.round(timeoutMs / 1000)}s`
+          : err instanceof Error
+            ? err.message
+            : 'Request failed';
+        logDiagnostic(params.category, 'warn', `${params.label} attempt error`, {
+          model,
+          timedOut: lastTimedOut,
+          elapsedMs: Date.now() - attemptStart,
+          error: lastErr.slice(0, 140),
+        });
         break;
       } finally {
         attempt.cleanup();
       }
     }
+
+    if (lastStatus !== 0 && !lastTimedOut && !FALLBACK_STATUSES.has(lastStatus)) {
+      break;
+    }
   }
 
-  logDiagnostic('vision', 'warn', 'AI form tips lookup failed', {
-    machineName,
-    elapsedMs: Date.now() - startMs,
+  logDiagnostic(params.category, 'error', `${params.label} failed`, {
+    lastStatus,
+    timedOut: lastTimedOut,
+    elapsedMs: Date.now() - startAllMs,
     error: lastErr.slice(0, 140),
   });
-  throw new Error(`Could not fetch AI tips: ${lastErr.slice(0, 120)}`);
+  if (lastTimedOut) {
+    throw new Error(`${params.label} timed out. Please try again.`);
+  }
+  if (lastStatus === 503) {
+    throw new Error(
+      'Gemini is experiencing temporary high demand. Please try again in a few seconds.',
+    );
+  }
+  throw new Error(
+    `${params.label} failed (${lastStatus || 'network'}): ${lastErr.slice(0, 140)}`,
+  );
+}
+
+/**
+ * Fast text-only lookup to enrich a manually entered machine name with
+ * machine-specific form cues and target muscles (never blocks workout flow).
+ */
+export async function fetchFormTipsByName(
+  machineName: string,
+  workoutDay: WorkoutDay,
+  apiKey: string,
+  unit: WeightUnit = 'kg',
+): Promise<FormTipsResult> {
+  const prompt = buildFormTipsByNamePrompt({
+    machineName,
+    workoutDay,
+    unit,
+  });
+
+  const { text, modelUsed } = await callGeminiJsonText({
+    prompt,
+    apiKey,
+    category: 'vision',
+    label: `AI form tips (${machineName})`,
+    timeoutMs: TIPS_ATTEMPT_TIMEOUT_MS,
+  });
+
+  const parsed = JSON.parse(text) as Partial<FormTipsResult>;
+  const muscles = Array.isArray(parsed.muscleGroups)
+    ? parsed.muscleGroups.filter((m): m is MuscleGroup =>
+        VALID_MUSCLES.includes(m as MuscleGroup),
+      )
+    : [];
+  const cues = Array.isArray(parsed.formCues)
+    ? parsed.formCues.map(String).filter(Boolean).slice(0, 3)
+    : [];
+  if (cues.length === 0) {
+    throw new Error('No form cues returned.');
+  }
+
+  return {
+    workoutDay: VALID_DAYS.includes(parsed.workoutDay as MachineDayTag)
+      ? (parsed.workoutDay as MachineDayTag)
+      : workoutDay,
+    muscleGroups: muscles.length > 0 ? muscles : ['core'],
+    weightStep:
+      typeof parsed.weightStep === 'number' && parsed.weightStep > 0
+        ? parsed.weightStep
+        : 5,
+    minReps:
+      typeof parsed.minReps === 'number' && parsed.minReps >= 4
+        ? parsed.minReps
+        : 8,
+    maxReps:
+      typeof parsed.maxReps === 'number' && parsed.maxReps >= 6
+        ? parsed.maxReps
+        : 12,
+    formCues: cues,
+    modelUsed,
+  };
 }

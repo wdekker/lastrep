@@ -36,11 +36,15 @@ fitboy/
 │   │   ├── exerciseTips.ts     # Keyword movement-pattern matcher for tailored manual form cues
 │   │   └── exerciseTips.test.ts# Vitest unit tests (4 tests)
 │   ├── prompts/
-│   │   ├── recognize-machine.md# Standalone vision identification prompt (imported via ?raw)
-│   │   ├── form-tips-by-name.md# Standalone text-only form tips prompt (imported via ?raw)
-│   │   ├── index.ts            # Prompt template loader & variable renderer
-│   │   └── index.test.ts       # Vitest unit tests (3 tests)
+│   │   ├── recognize-machine.md      # Standalone vision identification prompt (imported via ?raw)
+│   │   ├── form-tips-by-name.md      # Standalone text-only form tips prompt (imported via ?raw)
+│   │   ├── global-coach-analysis.md  # Standalone global historical coaching prompt (imported via ?raw)
+│   │   ├── exercise-history-advice.md# Standalone per-machine history advice prompt (imported via ?raw)
+│   │   ├── index.ts                  # Prompt template loader & variable renderer
+│   │   └── index.test.ts             # Vitest unit tests (5 tests)
 │   ├── services/
+│   │   ├── coachAnalysis.ts    # Compact history builders, local cache & LLM analysis calls
+│   │   ├── coachAnalysis.test.ts# Vitest unit tests (4 tests)
 │   │   ├── diagnostics.ts      # Rolling local diagnostic logger & copyable plain-text report
 │   │   ├── imageUtils.ts       # Client-side photo resize/compression
 │   │   ├── geminiVision.ts     # BYOK Gemini Flash-Lite recognition, timeouts, retries & AI tips helper

@@ -51,6 +51,12 @@ import {
   getStoredGeminiApiKey,
   recognizeMachineFromPhoto,
 } from '../services/geminiVision';
+import {
+  buildExerciseHistorySummary,
+  generateExerciseHistoryAdvice,
+  getCachedExerciseAdvice,
+  type ExerciseHistoryAdvice,
+} from '../services/coachAnalysis';
 import { createId } from '../db/database';
 import { LastRepLogo } from '../components/LastRepLogo';
 
@@ -156,6 +162,11 @@ export function TrainPage({
   const [manualMachineName, setManualMachineName] = useState('');
   const [identifyError, setIdentifyError] = useState('');
   const [refreshingTips, setRefreshingTips] = useState(false);
+  const [adviceMap, setAdviceMap] = useState<
+    Record<string, ExerciseHistoryAdvice>
+  >({});
+  const [loadingAdvice, setLoadingAdvice] = useState(false);
+  const [adviceError, setAdviceError] = useState('');
   const [aiBanner, setAiBanner] = useState<{
     text: string;
     isNew: boolean;
@@ -296,6 +307,66 @@ export function TrainPage({
     [activeWorkout, nowMs],
   );
 
+  const currentMachineHistorySummary = useMemo(() => {
+    if (!activeWorkout || !currentMachine) return null;
+    return buildExerciseHistorySummary({
+      machine: currentMachine,
+      workouts: completedWorkouts,
+      profile,
+      workoutDay: activeWorkout.workoutDay,
+    });
+  }, [activeWorkout, currentMachine, completedWorkouts, profile]);
+
+  const currentExerciseAdvice = useMemo(() => {
+    if (!currentMachine || !currentMachineHistorySummary) return null;
+    return (
+      adviceMap[currentMachine.id] ??
+      getCachedExerciseAdvice(
+        currentMachine.id,
+        currentMachineHistorySummary.dataFingerprint,
+      )
+    );
+  }, [currentMachine, currentMachineHistorySummary, adviceMap]);
+
+  const fetchAdviceForMachine = async (
+    machine: Machine,
+    day: WorkoutDay,
+    force = false,
+  ) => {
+    const apiKey = getStoredGeminiApiKey();
+    if (!apiKey) return;
+    const summary = buildExerciseHistorySummary({
+      machine,
+      workouts: completedWorkouts,
+      profile,
+      workoutDay: day,
+    });
+    if (summary.sessionCount === 0) return;
+    if (!force && getCachedExerciseAdvice(machine.id, summary.dataFingerprint)) {
+      return;
+    }
+    setLoadingAdvice(true);
+    setAdviceError('');
+    try {
+      const result = await generateExerciseHistoryAdvice({
+        machine,
+        workouts: completedWorkouts,
+        profile,
+        workoutDay: day,
+        apiKey,
+      });
+      if (result) {
+        setAdviceMap((prev) => ({ ...prev, [machine.id]: result }));
+      }
+    } catch (err) {
+      setAdviceError(
+        err instanceof Error ? err.message : 'Could not fetch history advice.',
+      );
+    } finally {
+      setLoadingAdvice(false);
+    }
+  };
+
   // Switch active session to a matched or newly created machine
   const activateMachineInSession = async (
     machine: Machine,
@@ -359,6 +430,9 @@ export function TrainPage({
     if (bannerText) {
       setAiBanner({ text: bannerText, isNew });
     }
+    // Non-blocking background history-based AI advice for returning machines
+    setAdviceError('');
+    void fetchAdviceForMachine(machine, activeWorkout.workoutDay, false);
   };
 
   const handleCancelScanToManual = () => {
@@ -1816,28 +1890,97 @@ export function TrainPage({
                 </div>
               )}
 
-              {/* Optional Collapsible Form Cues & Warm-Up */}
+              {/* Optional Collapsible Form Cues, AI History Advice & Warm-Up */}
               {(currentMachine.formCues.length > 0 ||
-                (recommendation?.warmups.length ?? 0) > 0) && (
+                (recommendation?.warmups.length ?? 0) > 0 ||
+                (currentMachineHistorySummary?.sessionCount ?? 0) > 0) && (
                 <div className="border-t border-border/60 pt-2">
                   <button
                     type="button"
                     onClick={() => setShowDetails((v) => !v)}
-                    className="flex w-full items-center justify-between text-xs font-semibold text-muted hover:text-fg"
+                    className="flex w-full items-center justify-between gap-2 text-xs font-semibold text-muted hover:text-fg"
                   >
-                    <span className="flex items-center gap-1.5">
-                      <Info className="h-3.5 w-3.5 text-accent" />
-                      Form cues &amp; warm-up sets
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Info className="h-3.5 w-3.5 shrink-0 text-accent" />
+                      <span className="shrink-0">
+                        Form cues, AI advice &amp; warm-ups
+                      </span>
+                      {!showDetails && currentExerciseAdvice && (
+                        <span className="truncate rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-accent">
+                          {currentExerciseAdvice.actionCue}
+                        </span>
+                      )}
                     </span>
                     {showDetails ? (
-                      <ChevronUp className="h-4 w-4" />
+                      <ChevronUp className="h-4 w-4 shrink-0" />
                     ) : (
-                      <ChevronDown className="h-4 w-4" />
+                      <ChevronDown className="h-4 w-4 shrink-0" />
                     )}
                   </button>
 
                   {showDetails && (
                     <div className="mt-2.5 space-y-2.5 text-xs">
+                      {/* History-based AI Advice right next to existing Form Cues */}
+                      <div className="space-y-1.5 rounded-2xl border border-accent/30 bg-accent/10 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 font-bold text-accent">
+                            <Sparkles className="h-3.5 w-3.5" />
+                            History-Based AI Advice
+                          </span>
+                          {hasGeminiKey &&
+                            (currentMachineHistorySummary?.sessionCount ?? 0) >
+                              0 && (
+                              <button
+                                type="button"
+                                disabled={loadingAdvice}
+                                onClick={() =>
+                                  fetchAdviceForMachine(
+                                    currentMachine,
+                                    activeWorkout.workoutDay,
+                                    true,
+                                  )
+                                }
+                                className="rounded-lg bg-surface/80 px-2 py-0.5 text-[10px] font-bold text-fg disabled:opacity-60"
+                              >
+                                {loadingAdvice
+                                  ? 'Loading…'
+                                  : currentExerciseAdvice
+                                    ? 'Refresh'
+                                    : 'Get Advice'}
+                              </button>
+                            )}
+                        </div>
+                        {currentExerciseAdvice ? (
+                          <div>
+                            <div className="font-bold text-fg">
+                              {currentExerciseAdvice.actionCue}
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-fg/85">
+                              {currentExerciseAdvice.advice}
+                            </p>
+                          </div>
+                        ) : (currentMachineHistorySummary?.sessionCount ??
+                            0) === 0 ? (
+                          <p className="text-[11px] text-muted">
+                            Log your first session here to unlock history-based
+                            AI advice.
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-muted">
+                            {loadingAdvice
+                              ? 'Checking your past sessions on this machine…'
+                              : hasGeminiKey
+                                ? 'Tap Get Advice for a concise tip based on your past numbers.'
+                                : 'Add a Gemini API key in Settings for history-based AI advice.'}
+                          </p>
+                        )}
+                        {adviceError && (
+                          <p className="text-[11px] text-danger">
+                            {adviceError}
+                          </p>
+                        )}
+                      </div>
+
                       {recommendation && recommendation.warmups.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {recommendation.warmups.map((wu, idx) => (

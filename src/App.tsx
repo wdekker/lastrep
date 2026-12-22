@@ -233,6 +233,7 @@ export default function App() {
             workouts={workouts}
             checkIns={checkIns}
             overview={weeklyOverview}
+            onOpenSettings={() => setActiveTab('settings')}
           />
         )}
 
