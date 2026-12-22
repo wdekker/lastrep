@@ -45,7 +45,7 @@ import {
 } from '../coaching/engine';
 import { inferMachineMetadataFromName } from '../coaching/exerciseTips';
 import { logDiagnostic } from '../services/diagnostics';
-import { compressImageFile } from '../services/imageUtils';
+import { prepareScanImages } from '../services/imageUtils';
 import {
   fetchFormTipsByName,
   getStoredGeminiApiKey,
@@ -484,9 +484,12 @@ export function TrainPage({
 
   // Handle photo taken from camera or gallery
   const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !activeWorkout) return;
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file || !activeWorkout) {
+      input.value = '';
+      return;
+    }
 
     setIdentifyError('');
     setAiBanner(null);
@@ -498,27 +501,51 @@ export function TrainPage({
     setIdentifying(true);
 
     try {
-      const [aiImg, thumb] = await Promise.all([
-        compressImageFile(file, 768, 0.72),
-        compressImageFile(file, 480, 0.72),
-      ]);
-      const approxKb = Math.round(((aiImg.length - 23) * 0.75) / 1024);
+      const prepared = await prepareScanImages(file, {
+        aiMaxDimension: 768,
+        thumbMaxDimension: 400,
+        quality: 0.72,
+        timeoutMs: 6000,
+      });
+      const compressMs = Date.now() - started;
+      const approxKb = Math.round(
+        ((prepared.aiDataUrl.length - 23) * 0.75) / 1024,
+      );
       logDiagnostic('vision', 'info', 'Photo compressed client-side', {
         originalBytes: file.size,
+        mimeType: file.type || 'unknown',
         compressedKb: approxKb,
+        width: prepared.width,
+        height: prepared.height,
+        method: prepared.method,
+        compressMs,
       });
-      setPendingPhotoThumb(thumb);
-      setPendingAiImage(aiImg);
+      setPendingPhotoThumb(prepared.thumbDataUrl);
+      setPendingAiImage(prepared.aiDataUrl);
       await runAiIdentification(
-        aiImg,
-        thumb,
-        `Photo ready (${approxKb} KB)`,
+        prepared.aiDataUrl,
+        prepared.thumbDataUrl,
+        prepared.method === 'raw'
+          ? `Photo ready (${approxKb} KB, raw)`
+          : `Photo ready (${approxKb} KB, ${compressMs}ms)`,
       );
-    } catch {
-      logDiagnostic('vision', 'error', 'Failed to compress selected photo');
+    } catch (err) {
+      const errMsg =
+        err instanceof Error ? err.message : 'Unknown compression error';
+      logDiagnostic('vision', 'error', 'Failed to compress selected photo', {
+        originalBytes: file.size,
+        mimeType: file.type || 'unknown',
+        error: errMsg.slice(0, 140),
+      });
       setIdentifying(false);
       setScanStartedAtMs(null);
-      setIdentifyError('Could not read that photo. Please try again.');
+      setIdentifyError(
+        `Could not process that photo (${errMsg}). Try again or type the machine name below.`,
+      );
+      setManualMode(true);
+    } finally {
+      // Clear file input ONLY after reading finishes so mobile camera blobs stay valid
+      input.value = '';
     }
   };
 
