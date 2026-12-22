@@ -44,6 +44,7 @@ import {
   type WeeklyCoachOverview,
 } from '../coaching/engine';
 import { inferMachineMetadataFromName } from '../coaching/exerciseTips';
+import { trackEvent } from '../services/analytics';
 import { logDiagnostic } from '../services/diagnostics';
 import { prepareScanImages } from '../services/imageUtils';
 import {
@@ -508,6 +509,7 @@ export function TrainPage({
             `Matched "${matched.name}" (${secs}s · ${result.modelUsed}) · ${result.reason}`,
             false,
           );
+          trackEvent('machine-scanned');
           return;
         }
       }
@@ -541,6 +543,7 @@ export function TrainPage({
         `New machine "${created.name}" (${secs}s · ${result.modelUsed}) · ${result.reason}`,
         true,
       );
+      trackEvent('machine-scanned');
     } catch (err) {
       if (controller.signal.aborted) return;
       const msg =

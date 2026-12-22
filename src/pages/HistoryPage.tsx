@@ -27,6 +27,7 @@ import {
   estimateOneRepMax,
   type WeeklyCoachOverview,
 } from '../coaching/engine';
+import { trackEvent } from '../services/analytics';
 import { getStoredGeminiApiKey } from '../services/geminiVision';
 import {
   buildExerciseHistorySummary,
@@ -199,6 +200,7 @@ export function HistoryPage({
         apiKey,
       });
       setGlobalAnalysis(result);
+      trackEvent('global-analysis');
     } catch (err) {
       setGlobalAnalysisError(
         err instanceof Error ? err.message : 'Could not analyze history.',
@@ -226,6 +228,7 @@ export function HistoryPage({
         apiKey,
       });
       if (advice) {
+        trackEvent('exercise-advice');
         setMachineAdviceMap((prev) => ({
           ...prev,
           [selectedMachine.id]: advice,

@@ -1,7 +1,33 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const PRODUCTION_CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://gc.zgo.at https://accounts.google.com/gsi/client",
+  "connect-src 'self' https://generativelanguage.googleapis.com https://www.googleapis.com https://accounts.google.com https://dekker-dev.goatcounter.com",
+  "img-src 'self' data: blob: https://dekker-dev.goatcounter.com",
+  'frame-src https://accounts.google.com',
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+function injectProductionCsp(): Plugin {
+  return {
+    name: 'inject-production-csp',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(
+        '<meta name="referrer"',
+        `<meta http-equiv="Content-Security-Policy" content="${PRODUCTION_CSP}" />\n    <meta name="referrer"`,
+      );
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
@@ -17,6 +43,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      injectProductionCsp(),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [

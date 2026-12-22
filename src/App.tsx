@@ -6,6 +6,7 @@ import {
   computeSessionStats,
   getWeeklyCoachOverview,
 } from './coaching/engine';
+import { trackEvent, trackTabView } from './services/analytics';
 import { BottomNav, type AppTab } from './components/BottomNav';
 import { OnboardingModal } from './components/OnboardingModal';
 import { TrainPage } from './pages/TrainPage';
@@ -110,6 +111,7 @@ export default function App() {
     };
     setLastFinishedSummary(null);
     await db.workouts.put(session);
+    trackEvent('workout-started');
     setActiveTab('train');
   };
 
@@ -191,6 +193,7 @@ export default function App() {
       workingSets: stats.totalWorkingSets,
       avgRestSeconds: stats.avgRestSeconds,
     });
+    trackEvent('workout-finished');
   };
 
   if (!ready || !profile || !weeklyOverview) {
@@ -264,7 +267,10 @@ export default function App() {
 
       <BottomNav
         activeTab={activeTab}
-        onSelect={setActiveTab}
+        onSelect={(tab) => {
+          setActiveTab(tab);
+          trackTabView(tab);
+        }}
         hasActiveWorkout={Boolean(activeWorkout)}
       />
 
