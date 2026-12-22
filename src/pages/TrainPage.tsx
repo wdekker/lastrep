@@ -13,6 +13,7 @@ import {
   Info,
   KeyRound,
   Loader2,
+  MapPin,
   Minus,
   Pause,
   Play,
@@ -46,6 +47,8 @@ import {
 import { inferMachineMetadataFromName } from '../coaching/exerciseTips';
 import { trackEvent } from '../services/analytics';
 import { logDiagnostic } from '../services/diagnostics';
+import { playRestChime, useWakeLock } from '../services/gymFeedback';
+import { distanceInMeters, getCurrentPosition } from '../services/location';
 import { prepareScanImages } from '../services/imageUtils';
 import {
   fetchFormTipsByName,
@@ -211,6 +214,8 @@ export function TrainPage({
     startedAtMs: number;
     lockedRestSeconds?: number;
   } | null>(null);
+  const [nearGymMsg, setNearGymMsg] = useState<string | null>(null);
+  const [checkingNearGym, setCheckingNearGym] = useState(false);
   const vibratedRestKeyRef = useRef<number | null>(null);
 
   const activeMachines = useMemo(
@@ -289,7 +294,7 @@ export function TrainPage({
     ? Math.max(0, Math.floor((nowMs - restStartMs) / 1000))
     : 0;
 
-  // Gentle vibration once target rest time is reached
+  // Gentle vibration + optional chime once target rest time is reached
   useEffect(() => {
     if (
       restStartMs &&
@@ -300,8 +305,21 @@ export function TrainPage({
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate([120, 80, 120]);
       }
+      if (profile.restChimeEnabled) {
+        playRestChime();
+      }
     }
-  }, [restStartMs, restElapsedSec, profile.defaultRestSeconds]);
+  }, [
+    restStartMs,
+    restElapsedSec,
+    profile.defaultRestSeconds,
+    profile.restChimeEnabled,
+  ]);
+
+  const isPausedForWake = Boolean(
+    activeWorkout?.pauses?.some((p) => !p.resumedAt),
+  );
+  useWakeLock(Boolean(activeWorkout && !isPausedForWake));
 
   const sessionStats = useMemo(
     () => (activeWorkout ? computeSessionStats(activeWorkout, nowMs) : null),
@@ -910,6 +928,44 @@ export function TrainPage({
         </header>
 
         {/* Session Complete Toast Card */}
+        {gym?.lat != null && gym?.lng != null && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2 text-xs">
+            <span className="text-muted">
+              {nearGymMsg ?? `Check distance to ${gym.name}`}
+            </span>
+            <button
+              type="button"
+              disabled={checkingNearGym}
+              onClick={async () => {
+                setCheckingNearGym(true);
+                try {
+                  const pos = await getCurrentPosition();
+                  const dist = Math.round(
+                    distanceInMeters(pos, { lat: gym.lat!, lng: gym.lng! }),
+                  );
+                  setNearGymMsg(
+                    dist <= 350
+                      ? `You're at ${gym.name} (~${dist}m)!`
+                      : `${dist >= 1000 ? `${(dist / 1000).toFixed(1)} km` : `${dist} m`} from ${gym.name}.`,
+                  );
+                } catch (err) {
+                  setNearGymMsg(
+                    err instanceof Error
+                      ? err.message
+                      : 'Could not read location.',
+                  );
+                } finally {
+                  setCheckingNearGym(false);
+                }
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-accent/15 px-2.5 py-1 text-[11px] font-bold text-accent disabled:opacity-60"
+            >
+              <MapPin className="h-3 w-3" />
+              {checkingNearGym ? 'Checking…' : `Near ${gym.name}?`}
+            </button>
+          </div>
+        )}
+
         {lastFinishedSummary && (
           <div className="rounded-3xl border border-success/40 bg-success/10 p-4">
             <div className="flex items-start justify-between gap-2">

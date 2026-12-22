@@ -303,6 +303,25 @@ export function SettingsPage({
         </div>
 
         {/* Save Gym GPS */}
+        <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-border bg-surface-2/60 p-3">
+          <div className="text-xs">
+            <div className="font-semibold text-fg">
+              Rest Complete Sound Chime
+            </div>
+            <div className="text-muted">
+              Plays a soft tone when rest ends (helpful on iPhone)
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={Boolean(profile.restChimeEnabled)}
+            onChange={(e) =>
+              onUpdateProfile({ restChimeEnabled: e.target.checked })
+            }
+            className="h-5 w-5 accent-accent"
+          />
+        </label>
+
         {gym && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface-2/60 p-3">
             <div className="text-xs">
