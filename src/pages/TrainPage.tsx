@@ -11,6 +11,7 @@ import {
   Flame,
   ImagePlus,
   Info,
+  KeyRound,
   Loader2,
   Minus,
   Pause,
@@ -381,6 +382,8 @@ export function TrainPage({
     const apiKey = getStoredGeminiApiKey();
     if (!apiKey) {
       logDiagnostic('vision', 'info', 'No Gemini key set — opening manual picker');
+      setIdentifying(false);
+      setScanStartedAtMs(null);
       setManualMode(true);
       return;
     }
@@ -488,6 +491,11 @@ export function TrainPage({
     const file = input.files?.[0];
     if (!file || !activeWorkout) {
       input.value = '';
+      return;
+    }
+    if (!getStoredGeminiApiKey()) {
+      input.value = '';
+      onOpenSettings();
       return;
     }
 
@@ -1011,6 +1019,7 @@ export function TrainPage({
   const restPct = restStartMs
     ? Math.min(100, Math.round((restElapsedSec / profile.defaultRestSeconds) * 100))
     : 0;
+  const hasGeminiKey = Boolean(getStoredGeminiApiKey());
   const previousExercises = activeWorkout.exercises.slice(0, -1);
 
   const handleStartCurrentSet = () => {
@@ -1315,33 +1324,67 @@ export function TrainPage({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => cameraInputRef.current?.click()}
-            className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg active:scale-[0.98]"
-          >
-            <Camera className="h-5 w-5" />
-            Take Machine Photo
-          </button>
+          {hasGeminiKey ? (
+            <>
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg active:scale-[0.98]"
+              >
+                <Camera className="h-5 w-5" />
+                Take Machine Photo
+              </button>
 
-          <div className="flex items-center justify-center gap-4 pt-1 text-xs font-semibold text-muted">
-            <button
-              type="button"
-              onClick={() => galleryInputRef.current?.click()}
-              className="flex items-center gap-1 hover:text-fg"
-            >
-              <ImagePlus className="h-3.5 w-3.5" />
-              Photo library
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setManualMode(true)}
-              className="hover:text-fg"
-            >
-              Pick / type name
-            </button>
-          </div>
+              <div className="flex items-center justify-center gap-4 pt-1 text-xs font-semibold text-muted">
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="flex items-center gap-1 hover:text-fg"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Photo library
+                </button>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => setManualMode(true)}
+                  className="hover:text-fg"
+                >
+                  Pick / type name
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3 rounded-2xl border border-warn/40 bg-warn/10 p-4 text-left">
+              <div className="flex items-start gap-2.5 text-xs">
+                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+                <div>
+                  <div className="font-bold text-warn">
+                    Gemini API key needed for photo scan
+                  </div>
+                  <p className="mt-0.5 text-fg/85">
+                    Add and verify your free Google AI Studio key in Settings
+                    before taking machine photos.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-sm font-extrabold text-accent-fg shadow-md active:scale-[0.98]"
+              >
+                <KeyRound className="h-4 w-4" />
+                Add API Key in Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => setManualMode(true)}
+                className="w-full py-1 text-center text-xs font-semibold text-muted hover:text-fg"
+              >
+                Pick / type machine name manually
+              </button>
+            </div>
+          )}
         </section>
       )}
 
@@ -1845,31 +1888,55 @@ export function TrainPage({
 
           {/* NEXT MACHINE LOOP BUTTON */}
           <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => cameraInputRef.current?.click()}
-              className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-accent/50 bg-accent/15 text-sm font-extrabold text-accent shadow-sm active:scale-[0.98]"
-            >
-              <Camera className="h-5 w-5" />
-              Next Machine — Take Photo
-            </button>
-            <div className="flex items-center justify-center gap-3 text-[11px] font-semibold text-muted">
-              <button
-                type="button"
-                onClick={() => galleryInputRef.current?.click()}
-                className="hover:text-fg"
-              >
-                Choose photo
-              </button>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => setManualMode(true)}
-                className="hover:text-fg"
-              >
-                Pick / type next machine
-              </button>
-            </div>
+            {hasGeminiKey ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-accent/50 bg-accent/15 text-sm font-extrabold text-accent shadow-sm active:scale-[0.98]"
+                >
+                  <Camera className="h-5 w-5" />
+                  Next Machine — Take Photo
+                </button>
+                <div className="flex items-center justify-center gap-3 text-[11px] font-semibold text-muted">
+                  <button
+                    type="button"
+                    onClick={() => galleryInputRef.current?.click()}
+                    className="hover:text-fg"
+                  >
+                    Choose photo
+                  </button>
+                  <span>·</span>
+                  <button
+                    type="button"
+                    onClick={() => setManualMode(true)}
+                    className="hover:text-fg"
+                  >
+                    Pick / type next machine
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-warn/40 bg-warn/10 text-sm font-extrabold text-warn shadow-sm active:scale-[0.98]"
+                >
+                  <KeyRound className="h-4 w-4" />
+                  Add Gemini Key to Scan Next Machine
+                </button>
+                <div className="flex items-center justify-center text-[11px] font-semibold text-muted">
+                  <button
+                    type="button"
+                    onClick={() => setManualMode(true)}
+                    className="hover:text-fg"
+                  >
+                    Pick / type next machine
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Earlier Machines Done This Session */}

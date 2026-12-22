@@ -15,6 +15,7 @@ import { stripDataUrlPrefix } from './imageUtils';
 
 const GEMINI_KEY_STORAGE = 'lastrep_gemini_api_key';
 const LEGACY_GEMINI_KEY_STORAGE = 'fitboy_gemini_api_key';
+const GEMINI_KEY_VERIFIED_STORAGE = 'lastrep_gemini_key_verified_at';
 
 // Fastest, highest-availability Flash-Lite models first to keep gym scans snappy
 // and avoid 503 demand spikes on heavier default-thinking models.
@@ -37,13 +38,124 @@ export function getStoredGeminiApiKey(): string {
   );
 }
 
-export function setStoredGeminiApiKey(key: string): void {
+export function isGeminiApiKeyVerified(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  return Boolean(
+    getStoredGeminiApiKey().trim() &&
+      localStorage.getItem(GEMINI_KEY_VERIFIED_STORAGE),
+  );
+}
+
+export function setStoredGeminiApiKey(key: string, verified = false): void {
   if (typeof localStorage === 'undefined') return;
   const trimmed = key.trim();
   if (!trimmed) {
     localStorage.removeItem(GEMINI_KEY_STORAGE);
+    localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+    localStorage.removeItem(GEMINI_KEY_VERIFIED_STORAGE);
   } else {
     localStorage.setItem(GEMINI_KEY_STORAGE, trimmed);
+    if (verified) {
+      localStorage.setItem(
+        GEMINI_KEY_VERIFIED_STORAGE,
+        new Date().toISOString(),
+      );
+    } else {
+      localStorage.removeItem(GEMINI_KEY_VERIFIED_STORAGE);
+    }
+  }
+}
+
+export type KeyValidationResult =
+  | { ok: true; flashModelCount: number }
+  | { ok: false; error: string };
+
+/**
+ * Validates a Gemini API key with a lightweight zero-token GET /v1beta/models
+ * call before saving it locally. Never logs the key itself.
+ */
+export async function validateGeminiApiKey(
+  apiKey: string,
+): Promise<KeyValidationResult> {
+  const trimmed = apiKey.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Please paste a Gemini API key first.' };
+  }
+  if (/\s/.test(trimmed)) {
+    return {
+      ok: false,
+      error: 'API key cannot contain spaces or line breaks.',
+    };
+  }
+
+  const startMs = Date.now();
+  const attempt = buildAttemptController(8_000);
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmed)}`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      signal: attempt.controller.signal,
+    });
+
+    if (res.ok) {
+      const payload = (await res.json()) as {
+        models?: Array<{ name?: string }>;
+      };
+      const models = Array.isArray(payload.models) ? payload.models : [];
+      const flashModelCount = models.filter((m) =>
+        /gemini.*flash/i.test(m.name ?? ''),
+      ).length;
+      logDiagnostic('vision', 'info', 'Gemini API key validated OK', {
+        status: res.status,
+        flashModelCount,
+        elapsedMs: Date.now() - startMs,
+      });
+      return { ok: true, flashModelCount };
+    }
+
+    const errText = await res.text().catch(() => '');
+    let detail = '';
+    try {
+      const parsed = JSON.parse(errText) as { error?: { message?: string } };
+      detail = parsed.error?.message ?? '';
+    } catch {
+      detail = errText.slice(0, 120);
+    }
+
+    logDiagnostic('vision', 'warn', 'Gemini API key validation failed', {
+      status: res.status,
+      elapsedMs: Date.now() - startMs,
+      error: detail.slice(0, 140),
+    });
+
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        error:
+          'Invalid Gemini API key. Check that you copied the full key from Google AI Studio.',
+      };
+    }
+
+    return {
+      ok: false,
+      error: `Google AI Studio returned HTTP ${res.status}. ${detail ? detail.slice(0, 120) : 'Please try again.'}`,
+    };
+  } catch (err) {
+    const timedOut = attempt.didTimeout();
+    logDiagnostic('vision', 'warn', 'Gemini API key validation network error', {
+      timedOut,
+      elapsedMs: Date.now() - startMs,
+      error: err instanceof Error ? err.message.slice(0, 140) : 'Network error',
+    });
+    return {
+      ok: false,
+      error: timedOut
+        ? 'Validation timed out. Check your internet connection and try again.'
+        : 'Could not reach Google AI Studio to validate your key (check internet connection).',
+    };
+  } finally {
+    attempt.cleanup();
   }
 }
 

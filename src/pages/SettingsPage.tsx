@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   MapPin,
   Moon,
   RefreshCw,
@@ -34,7 +35,9 @@ import {
 } from '../types/models';
 import {
   getStoredGeminiApiKey,
+  isGeminiApiKeyVerified,
   setStoredGeminiApiKey,
+  validateGeminiApiKey,
 } from '../services/geminiVision';
 import {
   exportDatabaseToBackup,
@@ -78,6 +81,9 @@ export function SettingsPage({
   const [geminiKey, setGeminiKey] = useState(getStoredGeminiApiKey());
   const [showKey, setShowKey] = useState(false);
   const [keySavedMsg, setKeySavedMsg] = useState('');
+  const [keyError, setKeyError] = useState('');
+  const [validatingKey, setValidatingKey] = useState(false);
+  const [keyVerified, setKeyVerified] = useState(() => isGeminiApiKeyVerified());
 
   const [googleClientId, setGoogleClientId] = useState(
     getEffectiveGoogleClientId(),
@@ -102,13 +108,32 @@ export function SettingsPage({
     await onUpdateProfile({ jointSensitivities: next });
   };
 
-  const handleSaveGeminiKey = () => {
-    setStoredGeminiApiKey(geminiKey);
-    setKeySavedMsg(
-      geminiKey.trim()
-        ? 'Saved locally on this device (never exported in backups).'
-        : 'API key cleared.',
-    );
+  const handleSaveGeminiKey = async () => {
+    setKeySavedMsg('');
+    setKeyError('');
+    const trimmed = geminiKey.trim();
+
+    if (!trimmed) {
+      setStoredGeminiApiKey('');
+      setKeyVerified(false);
+      setKeySavedMsg('API key cleared.');
+      return;
+    }
+
+    setValidatingKey(true);
+    try {
+      const result = await validateGeminiApiKey(trimmed);
+      if (!result.ok) {
+        setKeyVerified(false);
+        setKeyError(result.error);
+        return;
+      }
+      setStoredGeminiApiKey(trimmed, true);
+      setKeyVerified(true);
+      setKeySavedMsg('API key verified and saved locally!');
+    } finally {
+      setValidatingKey(false);
+    }
   };
 
   const handleExportJson = async () => {
@@ -366,11 +391,27 @@ export function SettingsPage({
 
       {/* AI Machine Recognition (BYOK Gemini) */}
       <section className="space-y-2.5 rounded-3xl border border-border bg-surface p-4">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-accent" />
-          <h2 className="text-sm font-bold text-fg">
-            AI Machine Photo Recognition (BYOK)
-          </h2>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-accent" />
+            <h2 className="text-sm font-bold text-fg">
+              AI Machine Photo Recognition (BYOK)
+            </h2>
+          </div>
+          {keyVerified ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-[10px] font-bold text-success">
+              <Check className="h-3 w-3" />
+              Verified
+            </span>
+          ) : getStoredGeminiApiKey() ? (
+            <span className="shrink-0 rounded-full border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-accent">
+              Saved
+            </span>
+          ) : (
+            <span className="shrink-0 rounded-full border border-warn/40 bg-warn/15 px-2 py-0.5 text-[10px] font-bold text-warn">
+              Required for camera
+            </span>
+          )}
         </div>
         <p className="text-xs text-muted">
           Paste your own free Google AI Studio{' '}
@@ -438,12 +479,27 @@ export function SettingsPage({
           <button
             type="button"
             onClick={handleSaveGeminiKey}
-            className="rounded-xl bg-accent px-4 text-xs font-bold text-accent-fg"
+            disabled={validatingKey}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-bold text-accent-fg disabled:opacity-60"
           >
-            Save
+            {validatingKey ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Validating…
+              </>
+            ) : !geminiKey.trim() && getStoredGeminiApiKey() ? (
+              'Clear'
+            ) : (
+              'Verify & Save'
+            )}
           </button>
         </div>
         {keySavedMsg && <p className="text-xs text-success">{keySavedMsg}</p>}
+        {keyError && (
+          <p className="rounded-xl bg-danger/15 px-3 py-2 text-xs text-danger">
+            {keyError}
+          </p>
+        )}
       </section>
 
       {/* Simple File Sync & Google Drive */}
