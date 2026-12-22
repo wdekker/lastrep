@@ -634,8 +634,9 @@ export function TrainPage({
     try {
       const prepared = await prepareScanImages(file, {
         aiMaxDimension: 768,
-        thumbMaxDimension: 400,
+        thumbMaxDimension: 320,
         quality: 0.72,
+        thumbQuality: 0.65,
         timeoutMs: 6000,
         onStep: appendScanStep,
       });

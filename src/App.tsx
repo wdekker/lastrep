@@ -7,6 +7,7 @@ import {
   getWeeklyCoachOverview,
 } from './coaching/engine';
 import { trackEvent, trackTabView } from './services/analytics';
+import { trySilentDriveSync } from './services/googleDriveSync';
 import { BottomNav, type AppTab } from './components/BottomNav';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { OnboardingModal } from './components/OnboardingModal';
@@ -242,6 +243,9 @@ export default function App() {
       avgRestSeconds: stats.avgRestSeconds,
     });
     trackEvent('workout-finished');
+    if (profile?.autoSyncDrive) {
+      void trySilentDriveSync();
+    }
   };
 
   if (initError) {

@@ -40,9 +40,12 @@ import {
   setStoredGeminiApiKey,
   validateGeminiApiKey,
 } from '../services/geminiVision';
+import { trackEvent } from '../services/analytics';
 import {
   exportDatabaseToBackup,
+  exportWorkoutsToCsv,
   importBackupToDatabase,
+  triggerCsvDownload,
   triggerJsonDownload,
 } from '../services/fileSync';
 import {
@@ -177,6 +180,7 @@ export function SettingsPage({
       const outcome = await syncWithGoogleDrive();
       setDriveMeta(getDriveSyncMeta());
       setSyncMsg(outcome.summary);
+      trackEvent('drive-sync');
     } catch (err) {
       setSyncErr(
         err instanceof Error ? err.message : 'Google Drive sync failed.',
@@ -540,23 +544,38 @@ export function SettingsPage({
           Drive.
         </p>
 
-        {/* Manual JSON Export / Import */}
-        <div className="grid grid-cols-2 gap-2">
+        {/* Manual JSON Export / Import + CSV Export */}
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={handleExportJson}
-            className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 text-xs font-bold text-fg active:scale-95"
+            className="flex h-11 items-center justify-center gap-1 rounded-xl border border-border bg-surface-2 text-[11px] font-bold text-fg active:scale-95"
           >
-            <Download className="h-4 w-4 text-accent" />
-            Export JSON
+            <Download className="h-3.5 w-3.5 text-accent" />
+            JSON
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const all = await db.workouts.toArray();
+              const csv = exportWorkoutsToCsv(all, profile.unit);
+              triggerCsvDownload(csv);
+              trackEvent('csv-export');
+              setSyncMsg('Exported lastrep-workouts.csv.');
+              setSyncErr('');
+            }}
+            className="flex h-11 items-center justify-center gap-1 rounded-xl border border-border bg-surface-2 text-[11px] font-bold text-fg active:scale-95"
+          >
+            <Download className="h-3.5 w-3.5 text-success" />
+            CSV
           </button>
           <button
             type="button"
             onClick={() => importRef.current?.click()}
-            className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 text-xs font-bold text-fg active:scale-95"
+            className="flex h-11 items-center justify-center gap-1 rounded-xl border border-border bg-surface-2 text-[11px] font-bold text-fg active:scale-95"
           >
-            <Upload className="h-4 w-4 text-accent" />
-            Import JSON
+            <Upload className="h-3.5 w-3.5 text-accent" />
+            Import
           </button>
           <input
             ref={importRef}
@@ -641,6 +660,19 @@ export function SettingsPage({
               </button>
             )}
           </div>
+          <label className="flex cursor-pointer items-center justify-between gap-2 pt-1 text-xs">
+            <span className="text-muted">
+              Auto-sync after finishing a workout (when signed in)
+            </span>
+            <input
+              type="checkbox"
+              checked={Boolean(profile.autoSyncDrive)}
+              onChange={(e) =>
+                onUpdateProfile({ autoSyncDrive: e.target.checked })
+              }
+              className="h-4 w-4 accent-accent"
+            />
+          </label>
         </div>
 
         {syncMsg && (

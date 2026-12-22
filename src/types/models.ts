@@ -42,6 +42,7 @@ export interface UserProfile {
   nextWorkoutDay: WorkoutDay;
   defaultRestSeconds: number;
   restChimeEnabled?: boolean;
+  autoSyncDrive?: boolean;
   jointSensitivities: JointArea[];
   theme: ThemePreference;
   onboardingCompleted: boolean;

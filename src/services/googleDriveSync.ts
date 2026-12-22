@@ -289,3 +289,17 @@ export async function syncWithGoogleDrive(): Promise<DriveSyncOutcome> {
     summary: `Created ${BACKUP_FILENAME} in your Google Drive (${localBackup.data.workouts.length} workouts, ${localBackup.data.machines.length} machines).`,
   };
 }
+
+/**
+ * Non-blocking best-effort Drive sync called after finishing a workout when
+ * autoSyncDrive is enabled and a token is already active in this session.
+ */
+export async function trySilentDriveSync(): Promise<boolean> {
+  if (!cachedAccessToken) return false;
+  try {
+    await syncWithGoogleDrive();
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -15,6 +15,7 @@ export interface PrepareScanOptions {
   aiMaxDimension?: number;
   thumbMaxDimension?: number;
   quality?: number;
+  thumbQuality?: number;
   timeoutMs?: number;
   onStep?: (message: string) => void;
 }
@@ -68,6 +69,7 @@ function renderToJpegPair(
   aiMaxDimension: number,
   thumbMaxDimension: number,
   quality: number,
+  thumbQuality: number,
 ): { aiDataUrl: string; thumbDataUrl: string; width: number; height: number } {
   const aiSize = fitDimensions(srcWidth, srcHeight, aiMaxDimension);
   const aiCanvas = document.createElement('canvas');
@@ -88,7 +90,7 @@ function renderToJpegPair(
   const thumbCtx = thumbCanvas.getContext('2d');
   const thumbDataUrl = thumbCtx
     ? (thumbCtx.drawImage(aiCanvas, 0, 0, thumbSize.width, thumbSize.height),
-      thumbCanvas.toDataURL('image/jpeg', quality))
+      thumbCanvas.toDataURL('image/jpeg', thumbQuality))
     : aiDataUrl;
 
   return {
@@ -104,6 +106,7 @@ async function decodeWithBitmap(
   aiMaxDimension: number,
   thumbMaxDimension: number,
   quality: number,
+  thumbQuality: number,
 ): Promise<PreparedScanImages> {
   if (typeof createImageBitmap !== 'function') {
     throw new Error('createImageBitmap unavailable');
@@ -117,6 +120,7 @@ async function decodeWithBitmap(
       aiMaxDimension,
       thumbMaxDimension,
       quality,
+      thumbQuality,
     );
     return { ...rendered, method: 'bitmap' };
   } finally {
@@ -129,6 +133,7 @@ async function decodeWithObjectUrl(
   aiMaxDimension: number,
   thumbMaxDimension: number,
   quality: number,
+  thumbQuality: number,
 ): Promise<PreparedScanImages> {
   const url = URL.createObjectURL(file);
   try {
@@ -145,6 +150,7 @@ async function decodeWithObjectUrl(
       aiMaxDimension,
       thumbMaxDimension,
       quality,
+      thumbQuality,
     );
     return { ...rendered, method: 'objectUrl' };
   } finally {
@@ -163,8 +169,9 @@ export async function prepareScanImages(
   options?: PrepareScanOptions,
 ): Promise<PreparedScanImages> {
   const aiMaxDimension = options?.aiMaxDimension ?? 768;
-  const thumbMaxDimension = options?.thumbMaxDimension ?? 400;
+  const thumbMaxDimension = options?.thumbMaxDimension ?? 320;
   const quality = options?.quality ?? 0.72;
+  const thumbQuality = options?.thumbQuality ?? 0.65;
   const timeoutMs = options?.timeoutMs ?? 6000;
 
   const onStep = options?.onStep;
@@ -179,6 +186,7 @@ export async function prepareScanImages(
             aiMaxDimension,
             thumbMaxDimension,
             quality,
+            thumbQuality,
           );
         } catch {
           onStep?.('Decoding photo (fallback)…');
@@ -187,6 +195,7 @@ export async function prepareScanImages(
             aiMaxDimension,
             thumbMaxDimension,
             quality,
+            thumbQuality,
           );
         }
       })(),

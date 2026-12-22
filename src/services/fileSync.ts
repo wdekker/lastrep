@@ -5,10 +5,12 @@ import type {
   Gym,
   Machine,
   UserProfile,
+  WeightUnit,
   WorkoutSession,
 } from '../types/models';
 
 export const BACKUP_FILENAME = 'lastrep-data.json';
+export const CSV_FILENAME = 'lastrep-workouts.csv';
 
 function maxIso(dates: Array<string | undefined>): string {
   let latest = 0;
@@ -229,6 +231,90 @@ export function triggerJsonDownload(backup: LastRepBackupFile): void {
   const link = document.createElement('a');
   link.href = url;
   link.download = BACKUP_FILENAME;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function escapeCsvCell(value: string | number | boolean | undefined): string {
+  const str = value === undefined ? '' : String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function exportWorkoutsToCsv(
+  workouts: WorkoutSession[],
+  unit: WeightUnit,
+): string {
+  const headers = [
+    'Date',
+    'Day',
+    'Readiness',
+    'Deload',
+    'Machine',
+    'Set',
+    'Warmup',
+    'Weight',
+    'Unit',
+    'Reps',
+    'Effort',
+    'Pain',
+    'Joint',
+    'RestSeconds',
+    'SetSeconds',
+    'Notes',
+  ];
+
+  const rows: string[] = [headers.join(',')];
+  const completed = workouts
+    .filter((w) => Boolean(w.completedAt) && !w.deletedAt)
+    .sort(
+      (a, b) =>
+        new Date(a.completedAt!).getTime() - new Date(b.completedAt!).getTime(),
+    );
+
+  for (const w of completed) {
+    const date = (w.completedAt ?? w.startedAt).slice(0, 10);
+    for (const ex of w.exercises) {
+      for (const s of ex.sets) {
+        rows.push(
+          [
+            date,
+            w.workoutDay,
+            w.readiness ?? '',
+            w.isDeload ? 'yes' : 'no',
+            ex.machineNameSnapshot,
+            s.setNumber,
+            s.isWarmup ? 'yes' : 'no',
+            s.weight,
+            unit,
+            s.reps,
+            s.effort,
+            s.painLevel,
+            s.painJoint ?? '',
+            s.actualRestSeconds ?? '',
+            s.durationSeconds ?? '',
+            w.notes ?? '',
+          ]
+            .map(escapeCsvCell)
+            .join(','),
+        );
+      }
+    }
+  }
+
+  return rows.join('\n');
+}
+
+export function triggerCsvDownload(csv: string): void {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = CSV_FILENAME;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
