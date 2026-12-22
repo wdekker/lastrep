@@ -141,7 +141,11 @@ export default function App() {
     });
   }, [workouts, checkIns, machines, profile]);
 
-  const handleStartTraining = async (day: WorkoutDay, isDeload: boolean) => {
+  const handleStartTraining = async (
+    day: WorkoutDay,
+    isDeload: boolean,
+    readiness?: WorkoutSession['readiness'],
+  ) => {
     if (!defaultGym) return;
     const now = new Date().toISOString();
     const session: WorkoutSession = {
@@ -150,6 +154,7 @@ export default function App() {
       workoutDay: day,
       startedAt: now,
       isDeload,
+      readiness,
       pauses: [],
       exercises: [],
       updatedAt: now,

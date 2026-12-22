@@ -70,6 +70,7 @@ export function buildGlobalHistorySummary(params: {
       date: (w.completedAt ?? w.startedAt).slice(0, 10),
       day: w.workoutDay,
       isDeload: w.isDeload,
+      ...(w.readiness ? { readiness: w.readiness } : {}),
       activeMinutes: Math.round(stats.activeDurationSeconds / 60),
       pauseMinutes: Math.round(stats.totalPauseSeconds / 60),
       avgRestSeconds: stats.avgRestSeconds,

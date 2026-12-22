@@ -80,7 +80,11 @@ interface TrainPageProps {
     avgRestSeconds: number | null;
   } | null;
   onDismissSummary: () => void;
-  onStartTraining: (day: WorkoutDay, isDeload: boolean) => Promise<void>;
+  onStartTraining: (
+    day: WorkoutDay,
+    isDeload: boolean,
+    readiness?: WorkoutSession['readiness'],
+  ) => Promise<void>;
   onUpdateWorkout: (updated: WorkoutSession) => Promise<void>;
   onStopTraining: (session: WorkoutSession) => Promise<void>;
   onUpsertMachine: (machine: Machine) => Promise<void>;
@@ -194,6 +198,19 @@ export function TrainPage({
   const [editName, setEditName] = useState('');
   const [editSetup, setEditSetup] = useState('');
   const [editStep, setEditStep] = useState(5);
+  const [editUnilateral, setEditUnilateral] = useState(false);
+
+  // Superset focus + readiness + pin-read badge state
+  const [focusedExerciseId, setFocusedExerciseId] = useState<string | null>(
+    null,
+  );
+  const [selectedReadiness, setSelectedReadiness] = useState<
+    WorkoutSession['readiness']
+  >('normal');
+  const [detectedPinInfo, setDetectedPinInfo] = useState<{
+    exId: string;
+    weight: number;
+  } | null>(null);
 
   // Active set input state (scoped by exerciseId so switching machines resets cleanly)
   const [weightDraft, setWeightDraft] = useState<{
@@ -227,9 +244,12 @@ export function TrainPage({
     [machines],
   );
 
-  // Current focused exercise is always the latest one in the active workout
+  // Focused exercise defaults to the latest machine, or any earlier machine user tapped (superset)
   const currentExercise: ExerciseLog | undefined = activeWorkout
-    ? activeWorkout.exercises[activeWorkout.exercises.length - 1]
+    ? (focusedExerciseId
+        ? activeWorkout.exercises.find((e) => e.id === focusedExerciseId)
+        : undefined) ??
+      activeWorkout.exercises[activeWorkout.exercises.length - 1]
     : undefined;
   const currentMachine: Machine | undefined = currentExercise
     ? machinesById.get(currentExercise.machineId)
@@ -430,9 +450,12 @@ export function TrainPage({
 
     if (detectedWeight != null && detectedWeight > 0) {
       setWeightDraft({ exId: newExercise.id, value: detectedWeight });
+      setDetectedPinInfo({ exId: newExercise.id, weight: detectedWeight });
     } else {
       setWeightDraft(null);
+      setDetectedPinInfo(null);
     }
+    setFocusedExerciseId(newExercise.id);
     setRepsDraft(null);
     setEffort('solid');
     setPainLevel('none');
@@ -863,6 +886,7 @@ export function TrainPage({
     setEditName(currentMachine.name);
     setEditSetup(currentMachine.setupNotes ?? '');
     setEditStep(currentMachine.weightStep);
+    setEditUnilateral(Boolean(currentMachine.isUnilateral));
     setEditingCurrentMachine(true);
   };
 
@@ -876,6 +900,7 @@ export function TrainPage({
       name: trimmed,
       setupNotes: editSetup.trim() || undefined,
       weightStep: editStep > 0 ? editStep : 2.5,
+      isUnilateral: editUnilateral,
       updatedAt: nowIso,
     });
     await onUpdateWorkout({
@@ -1047,13 +1072,36 @@ export function TrainPage({
               : 'Legs · Arms'}
           </p>
 
+          <div className="mt-4 flex items-center justify-center gap-1.5">
+            {(
+              [
+                { id: 'fresh', label: 'Fresh' },
+                { id: 'normal', label: 'Normal' },
+                { id: 'tired', label: 'Tired' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSelectedReadiness(opt.id)}
+                className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  selectedReadiness === opt.id
+                    ? 'border-accent bg-accent/15 text-accent'
+                    : 'border-border bg-surface-2 text-muted hover:text-fg'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => {
               setManualDayOverride(null);
-              onStartTraining(selectedDay, false);
+              void onStartTraining(selectedDay, false, selectedReadiness);
             }}
-            className="mt-6 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg transition active:scale-[0.98]"
+            className="mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg transition active:scale-[0.98]"
           >
             <Play className="h-5 w-5 fill-current" />
             Start Training
@@ -1062,7 +1110,9 @@ export function TrainPage({
           {overview.deloadRecommended && (
             <button
               type="button"
-              onClick={() => onStartTraining(selectedDay, true)}
+              onClick={() =>
+                onStartTraining(selectedDay, true, selectedReadiness)
+              }
               className="mt-2.5 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-warn/40 bg-warn/10 text-xs font-bold text-warn active:scale-[0.98]"
             >
               <Sparkles className="h-4 w-4" />
@@ -1152,7 +1202,9 @@ export function TrainPage({
     ? Math.min(100, Math.round((restElapsedSec / profile.defaultRestSeconds) * 100))
     : 0;
   const hasGeminiKey = Boolean(getStoredGeminiApiKey());
-  const previousExercises = activeWorkout.exercises.slice(0, -1);
+  const otherExercises = activeWorkout.exercises.filter(
+    (e) => e.id !== currentExercise?.id,
+  );
 
   const handleStartCurrentSet = () => {
     if (!currentExercise) return;
@@ -1603,6 +1655,15 @@ export function TrainPage({
                     className="rounded-xl border border-border bg-surface px-2 py-2 text-center text-xs text-fg"
                   />
                 </div>
+                <label className="flex cursor-pointer items-center gap-2 px-1 text-xs text-fg">
+                  <input
+                    type="checkbox"
+                    checked={editUnilateral}
+                    onChange={(e) => setEditUnilateral(e.target.checked)}
+                    className="h-4 w-4 accent-accent"
+                  />
+                  <span>Per side (L/R unilateral machine)</span>
+                </label>
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
@@ -1743,8 +1804,14 @@ export function TrainPage({
               {/* Big Clean Weight & Reps Steppers */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-2xl border border-border bg-surface-2 p-3">
-                  <div className="mb-1.5 text-center text-[11px] font-bold uppercase tracking-wider text-muted">
-                    Weight ({profile.unit})
+                  <div className="mb-1.5 flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
+                    <span>Weight ({profile.unit})</span>
+                    {detectedPinInfo?.exId === currentExercise.id &&
+                      detectedPinInfo.weight === weight && (
+                        <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-bold text-accent">
+                          Pin read
+                        </span>
+                      )}
                   </div>
                   <div className="flex items-center justify-between gap-1">
                     <button
@@ -1785,6 +1852,7 @@ export function TrainPage({
                 <div className="rounded-2xl border border-border bg-surface-2 p-3">
                   <div className="mb-1.5 text-center text-[11px] font-bold uppercase tracking-wider text-muted">
                     Actual Reps
+                    {currentMachine.isUnilateral ? ' (L/R)' : ''}
                   </div>
                   <div className="flex items-center justify-between gap-1">
                     <button
@@ -2141,26 +2209,33 @@ export function TrainPage({
             )}
           </div>
 
-          {/* Earlier Machines Done This Session */}
-          {previousExercises.length > 0 && (
+          {/* Other Machines This Session (Tap to return / superset) */}
+          {otherExercises.length > 0 && (
             <div className="space-y-1.5 pt-1">
               <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-muted">
-                Done Earlier This Session
+                Other Machines This Session (tap to switch)
               </div>
-              {previousExercises.map((ex) => {
+              {otherExercises.map((ex) => {
                 const ws = ex.sets.filter((s) => !s.isWarmup);
                 return (
-                  <div
+                  <button
                     key={ex.id}
-                    className="flex items-center justify-between rounded-xl border border-border bg-surface/70 px-3.5 py-2.5 text-xs"
+                    type="button"
+                    onClick={() => {
+                      setFocusedExerciseId(ex.id);
+                      setActiveSetState(null);
+                      setShowDetails(false);
+                      setEditingCurrentMachine(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl border border-border bg-surface/70 px-3.5 py-2.5 text-left text-xs transition hover:border-accent/60 active:scale-[0.99]"
                   >
                     <span className="font-semibold text-fg">
                       {ex.machineNameSnapshot}
                     </span>
                     <span className="text-muted">
-                      {ws.length} set{ws.length === 1 ? '' : 's'}
+                      {ws.length} set{ws.length === 1 ? '' : 's'} · Switch
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>

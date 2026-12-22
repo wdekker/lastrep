@@ -78,6 +78,7 @@ export interface Machine {
   maxReps: number;
   targetSets: number;
   setupNotes?: string;
+  isUnilateral?: boolean;
   formCues: string[];
   photoDataUrl?: string;
   archived?: boolean;
@@ -131,6 +132,7 @@ export interface WorkoutSession {
   startedAt: string;
   completedAt?: string;
   isDeload: boolean;
+  readiness?: 'fresh' | 'normal' | 'tired';
   pauses?: PauseInterval[];
   totalPauseSeconds?: number;
   activeDurationSeconds?: number;
