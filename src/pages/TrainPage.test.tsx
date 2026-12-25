@@ -173,6 +173,12 @@ describe('TrainPage', () => {
       await screen.findByRole('heading', { name: 'Glute Extension' }),
     ).toBeInTheDocument();
 
+    // Rest timer keeps running across machine transitions
+    expect(screen.getByText(/Resting/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Start Set 1/i }),
+    ).toBeInTheDocument();
+
     // Superset switch back to Outer Thigh
     await user.click(
       screen.getByRole('button', { name: /Outer Thigh.*1 set.*Switch/i }),

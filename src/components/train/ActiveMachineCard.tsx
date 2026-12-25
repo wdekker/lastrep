@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -18,7 +18,6 @@ import {
   type MachineCoachRecommendation,
 } from '../../coaching/engine';
 import type { ExerciseHistoryAdvice } from '../../services/coachAnalysis';
-import { playRestChime } from '../../services/gymFeedback';
 import {
   JOINT_AREA_LABELS,
   type EffortLevel,
@@ -44,6 +43,8 @@ interface ActiveMachineCardProps {
   weight: number;
   reps: number;
   detectedPinWeight: number | null;
+  sessionLastWorkingSetMs: number | null;
+  onNotifyRestComplete: (restKey: number) => void;
   hasGeminiKey: boolean;
   historySessionCount: number;
   advice: ExerciseHistoryAdvice | null;
@@ -83,6 +84,8 @@ export function ActiveMachineCard({
   weight,
   reps,
   detectedPinWeight,
+  sessionLastWorkingSetMs,
+  onNotifyRestComplete,
   hasGeminiKey,
   historySessionCount,
   advice,
@@ -114,7 +117,6 @@ export function ActiveMachineCard({
     startedAtMs: number;
     lockedRestSeconds?: number;
   } | null>(null);
-  const vibratedRestKeyRef = useRef<number | null>(null);
 
   const workingSetsOnCurrent = exercise.sets.filter((s) => !s.isWarmup).length;
   const nextSetNumber = workingSetsOnCurrent + 1;
@@ -122,9 +124,9 @@ export function ActiveMachineCard({
     .reverse()
     .find((s) => !s.isWarmup);
 
-  const restStartMs = lastWorkingSet
-    ? Date.parse(lastWorkingSet.loggedAt) || null
-    : null;
+  const restStartMs =
+    sessionLastWorkingSetMs ??
+    (lastWorkingSet ? Date.parse(lastWorkingSet.loggedAt) || null : null);
   const isDoingCurrentSet = Boolean(
     activeSetState && activeSetState.setNumber === nextSetNumber,
   );
@@ -148,23 +150,16 @@ export function ActiveMachineCard({
     if (
       restStartMs &&
       !isDoingCurrentSet &&
-      vibratedRestKeyRef.current !== restStartMs &&
       restElapsedSec >= profile.defaultRestSeconds
     ) {
-      vibratedRestKeyRef.current = restStartMs;
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate([120, 80, 120]);
-      }
-      if (profile.restChimeEnabled) {
-        playRestChime();
-      }
+      onNotifyRestComplete(restStartMs);
     }
   }, [
     restStartMs,
     isDoingCurrentSet,
     restElapsedSec,
     profile.defaultRestSeconds,
-    profile.restChimeEnabled,
+    onNotifyRestComplete,
   ]);
 
   const step = machine.weightStep ?? 2.5;

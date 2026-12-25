@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Camera, ImagePlus, KeyRound, Sparkles, X } from 'lucide-react';
 import {
   getMachineRecommendation,
@@ -30,7 +30,7 @@ import {
   getStoredGeminiApiKey,
   recognizeMachineFromPhoto,
 } from '../services/geminiVision';
-import { useWakeLock } from '../services/gymFeedback';
+import { playRestChime, useWakeLock } from '../services/gymFeedback';
 import { prepareScanImages } from '../services/imageUtils';
 import type {
   EffortLevel,
@@ -123,6 +123,38 @@ export function TrainPage({
 
   const isPaused = Boolean(activeWorkout?.pauses?.some((p) => !p.resumedAt));
   useWakeLock(Boolean(activeWorkout && !isPaused));
+
+  const notifiedRestKeyRef = useRef<number | null>(null);
+  const handleNotifyRestComplete = useCallback(
+    (restKey: number) => {
+      if (notifiedRestKeyRef.current === restKey) return;
+      notifiedRestKeyRef.current = restKey;
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate([120, 80, 120]);
+      }
+      if (profile.restChimeEnabled) {
+        playRestChime();
+      }
+    },
+    [profile.restChimeEnabled],
+  );
+
+  // Track the latest working set across the entire session so rest timing keeps
+  // running seamlessly when switching to a newly scanned or superset machine.
+  const sessionLastWorkingSetMs = useMemo(() => {
+    if (!activeWorkout) return null;
+    let latestMs: number | null = null;
+    for (const ex of activeWorkout.exercises) {
+      for (const s of ex.sets) {
+        if (s.isWarmup) continue;
+        const ms = Date.parse(s.loggedAt);
+        if (Number.isFinite(ms) && (latestMs === null || ms > latestMs)) {
+          latestMs = ms;
+        }
+      }
+    }
+    return latestMs;
+  }, [activeWorkout]);
 
   const appendScanStep = (message: string) => {
     setScanStatusSteps((prev) =>
@@ -913,6 +945,8 @@ export function TrainPage({
                 ? detectedPinInfo.weight
                 : null
             }
+            sessionLastWorkingSetMs={sessionLastWorkingSetMs}
+            onNotifyRestComplete={handleNotifyRestComplete}
             hasGeminiKey={hasGeminiKey}
             historySessionCount={
               currentMachineHistorySummary?.sessionCount ?? 0
