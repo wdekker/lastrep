@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWeeklyCoachOverview } from '../coaching/engine';
+import * as geminiVision from '../services/geminiVision';
+import * as imageUtils from '../services/imageUtils';
 import { TrainPage } from './TrainPage';
 import type { Gym, Machine, UserProfile, WorkoutSession } from '../types/models';
 
@@ -45,16 +47,18 @@ function makeActiveSession(): WorkoutSession {
 }
 
 function StatefulTrainHarness({
+  initialMachines = [],
   onOpenSettings = vi.fn(),
   onStopTraining = vi.fn(async () => {}),
 }: {
+  initialMachines?: Machine[];
   onOpenSettings?: () => void;
   onStopTraining?: (session: WorkoutSession) => Promise<void>;
 }) {
   const [activeWorkout, setActiveWorkout] = useState<WorkoutSession>(
     makeActiveSession(),
   );
-  const [machines, setMachines] = useState<Machine[]>([]);
+  const [machines, setMachines] = useState<Machine[]>(initialMachines);
 
   const overview = getWeeklyCoachOverview({
     workouts: [],
@@ -197,5 +201,100 @@ describe('TrainPage', () => {
       'Outer Thigh',
       'Glute Extension',
     ]);
+  });
+
+  it('lets the user split a wrong AI match into a separate machine keeping pin weight', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('lastrep_gemini_api_key', 'AIzaTestKey123');
+
+    const standingTriceps: Machine = {
+      id: 'mach_standing_tri',
+      gymId: gym.id,
+      name: 'Standing Triceps (TECA)',
+      brand: 'TECA',
+      workoutDay: 'both',
+      muscleGroups: ['triceps'],
+      weightType: 'pin_stack',
+      weightStep: 5,
+      defaultWeight: 45,
+      minReps: 10,
+      maxReps: 12,
+      targetSets: 3,
+      formCues: [],
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    };
+
+    vi.spyOn(imageUtils, 'prepareScanImages').mockResolvedValueOnce({
+      aiDataUrl: 'data:image/jpeg;base64,AAAA',
+      thumbDataUrl: 'data:image/jpeg;base64,BBBB',
+      width: 640,
+      height: 480,
+      method: 'bitmap',
+    });
+    vi.spyOn(geminiVision, 'recognizeMachineFromPhoto').mockResolvedValueOnce({
+      matchedMachineId: standingTriceps.id,
+      confidence: 'medium',
+      reason: 'Matched triceps placard.',
+      detectedWeightReading: 15,
+      modelUsed: 'gemini-3.5-flash-lite',
+      elapsedMs: 1200,
+      proposedMachine: {
+        name: 'Seated Triceps Extension',
+        workoutDay: 'both',
+        muscleGroups: ['triceps'],
+        weightType: 'pin_stack',
+        weightStep: 5,
+        suggestedStartWeight: 15,
+        minReps: 10,
+        maxReps: 12,
+        targetSets: 3,
+        formCues: ['Keep elbows steady'],
+      },
+    });
+    vi.spyOn(geminiVision, 'fetchFormTipsByName').mockRejectedValueOnce(
+      new Error('Skip in test'),
+    );
+
+    const onStopTraining = vi.fn<(session: WorkoutSession) => Promise<void>>(
+      async () => {},
+    );
+
+    const { container } = render(
+      <StatefulTrainHarness
+        initialMachines={[standingTriceps]}
+        onStopTraining={onStopTraining}
+      />,
+    );
+
+    const fileInput = container.querySelector(
+      'input[type="file"][capture="environment"]',
+    ) as HTMLInputElement;
+    const photo = new File(['fake'], 'machine.jpg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [photo] } });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Standing Triceps (TECA)' }),
+    ).toBeInTheDocument();
+
+    const wrongBtn = screen.getByRole('button', { name: /Wrong machine\?/i });
+    await user.click(wrongBtn);
+
+    const input = await screen.findByPlaceholderText(/type machine name/i);
+    expect(input).toHaveValue('Seated Triceps Extension');
+
+    await user.click(screen.getByRole('button', { name: /^Go$/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Seated Triceps Extension' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: /Record Set 1 \(15 kg/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Standing Triceps/i }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import exerciseHistoryAdviceTemplate from './exercise-history-advice.md?raw';
 import type {
   JointArea,
   MuscleGroup,
+  WeightType,
   WeightUnit,
   WorkoutDay,
 } from '../types/models';
@@ -12,7 +13,10 @@ import type {
 export interface PastMachineSummary {
   id: string;
   name: string;
+  brand?: string;
+  weightType?: WeightType;
   muscleGroups: MuscleGroup[];
+  setupNotes?: string;
 }
 
 export function renderPrompt(

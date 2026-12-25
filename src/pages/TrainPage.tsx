@@ -91,6 +91,9 @@ export function TrainPage({
     null,
   );
   const [pendingAiImage, setPendingAiImage] = useState<string | null>(null);
+  const [pendingDetectedWeight, setPendingDetectedWeight] = useState<
+    number | null
+  >(null);
   const [manualMode, setManualMode] = useState(false);
   const [manualMachineName, setManualMachineName] = useState('');
   const [identifyError, setIdentifyError] = useState('');
@@ -103,6 +106,11 @@ export function TrainPage({
   const [aiBanner, setAiBanner] = useState<{
     text: string;
     isNew: boolean;
+    exerciseId?: string;
+    matchedMachineName?: string;
+    photoThumb?: string;
+    suggestedAlternativeName?: string;
+    detectedWeight?: number | null;
   } | null>(null);
 
   const [focusedExerciseId, setFocusedExerciseId] = useState<string | null>(
@@ -289,8 +297,8 @@ export function TrainPage({
     detectedWeight?: number | null,
     bannerText?: string,
     isNew = false,
-  ) => {
-    if (!activeWorkout) return;
+  ): Promise<string | undefined> => {
+    if (!activeWorkout) return undefined;
     const nowIso = new Date().toISOString();
 
     let transitionSecondsFromPrev: number | undefined;
@@ -334,6 +342,7 @@ export function TrainPage({
     setRepsDraft(null);
     setPendingPhotoThumb(null);
     setPendingAiImage(null);
+    setPendingDetectedWeight(null);
     setManualMode(false);
     setManualMachineName('');
     setIdentifyError('');
@@ -344,6 +353,7 @@ export function TrainPage({
     }
     setAdviceError('');
     void fetchAdviceForMachine(machine, activeWorkout.workoutDay, false);
+    return newExercise.id;
   };
 
   const handleCancelScanToManual = () => {
@@ -414,13 +424,28 @@ export function TrainPage({
           if (!matched.photoDataUrl) {
             await onUpsertMachine(refreshed);
           }
-          await activateMachineInSession(
+          const exerciseId = await activateMachineInSession(
             refreshed,
             'ai',
             result.detectedWeightReading,
-            `Matched "${matched.name}" (${secs}s · ${result.modelUsed}) · ${result.reason}`,
+            undefined,
             false,
           );
+          const proposedName = result.proposedMachine.name.trim();
+          const suggestedAlternativeName =
+            proposedName &&
+            proposedName.toLowerCase() !== matched.name.toLowerCase()
+              ? proposedName
+              : '';
+          setAiBanner({
+            text: `Matched "${matched.name}" (${secs}s · ${result.modelUsed}) · ${result.reason}`,
+            isNew: false,
+            exerciseId,
+            matchedMachineName: matched.name,
+            photoThumb: thumb,
+            suggestedAlternativeName,
+            detectedWeight: result.detectedWeightReading,
+          });
           trackEvent('machine-scanned');
           return;
         }
@@ -489,6 +514,7 @@ export function TrainPage({
     setAiBanner(null);
     setPendingPhotoThumb(null);
     setPendingAiImage(null);
+    setPendingDetectedWeight(null);
 
     scanAbortRef.current?.abort();
     const controller = new AbortController();
@@ -604,6 +630,10 @@ export function TrainPage({
       cleaned,
       activeWorkout.workoutDay,
     );
+    const detected =
+      pendingDetectedWeight != null && pendingDetectedWeight > 0
+        ? pendingDetectedWeight
+        : null;
 
     const created: Machine = {
       id: createId('mach'),
@@ -613,7 +643,7 @@ export function TrainPage({
       muscleGroups: inferred.muscleGroups,
       weightType: inferred.weightType,
       weightStep: inferred.weightStep,
-      defaultWeight: inferred.defaultWeight,
+      defaultWeight: detected ?? inferred.defaultWeight,
       minReps: inferred.minReps,
       maxReps: inferred.maxReps,
       targetSets: inferred.targetSets,
@@ -628,7 +658,7 @@ export function TrainPage({
     await activateMachineInSession(
       created,
       'manual',
-      null,
+      detected,
       `Added "${created.name}" with tailored form tips`,
       true,
     );
@@ -828,6 +858,7 @@ export function TrainPage({
             setManualMode(false);
             setPendingPhotoThumb(null);
             setPendingAiImage(null);
+            setPendingDetectedWeight(null);
             setIdentifyError('');
           }}
           onOpenSettings={onOpenSettings}
@@ -916,19 +947,59 @@ export function TrainPage({
       {currentExercise && currentMachine && !identifying && !manualMode && (
         <>
           {aiBanner && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-accent/30 bg-accent/10 px-3.5 py-2 text-xs text-fg">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent/30 bg-accent/10 px-3.5 py-2 text-xs text-fg">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" />
                 <span>{aiBanner.text}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setAiBanner(null)}
-                aria-label="Dismiss banner"
-                className="text-muted hover:text-fg"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!aiBanner.isNew &&
+                  currentExercise.id === aiBanner.exerciseId &&
+                  currentExercise.sets.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const wrongExId = aiBanner.exerciseId;
+                        const matchedName = aiBanner.matchedMachineName ?? 'this machine';
+                        const thumb = aiBanner.photoThumb ?? null;
+                        const altName = aiBanner.suggestedAlternativeName ?? '';
+                        const detected = aiBanner.detectedWeight ?? null;
+                        setAiBanner(null);
+                        setFocusedExerciseId(null);
+                        setWeightDraft(null);
+                        setDetectedPinInfo(null);
+                        setRepsDraft(null);
+                        if (wrongExId) {
+                          await onUpdateWorkout({
+                            ...activeWorkout,
+                            exercises: activeWorkout.exercises.filter(
+                              (e) => e.id !== wrongExId,
+                            ),
+                            updatedAt: new Date().toISOString(),
+                          });
+                        }
+                        setPendingPhotoThumb(thumb);
+                        setPendingDetectedWeight(detected);
+                        setManualMachineName(altName);
+                        setIdentifyError(
+                          `Not "${matchedName}" — pick another machine or enter a distinct name (e.g. Seated vs. Standing) to track its weights separately.`,
+                        );
+                        setManualMode(true);
+                      }}
+                      className="rounded-lg border border-warn/40 bg-warn/15 px-2 py-1 text-[11px] font-bold text-warn active:scale-95"
+                    >
+                      Wrong machine?
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => setAiBanner(null)}
+                  aria-label="Dismiss banner"
+                  className="text-muted hover:text-fg"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           )}
 

@@ -18,12 +18,25 @@ describe('prompt templates', () => {
     const prompt = buildRecognizeMachinePrompt({
       unit: 'kg',
       pastMachines: [
-        { id: 'mach_1', name: 'Outer Thigh', muscleGroups: ['glutes'] },
+        {
+          id: 'mach_1',
+          name: 'Standing Triceps (TECA)',
+          brand: 'TECA',
+          weightType: 'pin_stack',
+          muscleGroups: ['triceps'],
+          setupNotes: 'Red mat',
+        },
       ],
     });
 
     expect(prompt).toContain('Weight unit: kg.');
-    expect(prompt).toContain('"name":"Outer Thigh"');
+    expect(prompt).toContain('"name":"Standing Triceps (TECA)"');
+    expect(prompt).toContain('"brand":"TECA"');
+    expect(prompt).toContain('"weightType":"pin_stack"');
+    expect(prompt).toContain('"setupNotes":"Red mat"');
+    expect(prompt).toContain('Standing Triceps');
+    expect(prompt).toContain('Seated Triceps Extension');
+    expect(prompt).toContain('"matchedMachineId": null');
     expect(prompt).not.toMatch(/\{\{\w+\}\}/);
   });
 

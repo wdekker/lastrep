@@ -313,11 +313,14 @@ export async function recognizeMachineFromPhoto(
   const approxKb = Math.round((base64.length * 0.75) / 1024);
 
   const knownMachineNames = pastMachines
-    .filter((m) => !m.archived)
+    .filter((m) => !m.archived && !m.deletedAt)
     .map((m) => ({
       id: m.id,
       name: m.name,
+      ...(m.brand ? { brand: m.brand } : {}),
+      ...(m.weightType ? { weightType: m.weightType } : {}),
       muscleGroups: m.muscleGroups,
+      ...(m.setupNotes ? { setupNotes: m.setupNotes } : {}),
     }));
 
   logDiagnostic('vision', 'info', 'Starting machine photo scan', {

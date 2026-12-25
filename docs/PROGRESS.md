@@ -2,7 +2,7 @@
 
 > Tracks completed milestones, design iterations, verification results, and next steps so work can be resumed cleanly in any session.
 >
-> **Last updated:** 2026-12-22
+> **Last updated:** 2026-12-25
 
 ---
 
@@ -39,6 +39,9 @@ Following user review of the initial prototype, LastRep (formerly Fitboy) was st
   8. Refactored `TrainPage.tsx` into modular components under `src/components/train/` with isolated timers
   9. Added React Testing Library + `jsdom` UI tests (`TrainPage.test.tsx`, `ErrorBoundary.test.tsx`)
   10. Updated `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`, and `README.md`
+- [x] Gym field-test fixes (2026-12-25):
+  - Kept the live rest timer running continuously across machine transitions (`sessionLastWorkingSetMs` + deduplicated rest-complete notification in `TrainPage.tsx` / `ActiveMachineCard.tsx`).
+  - Hardened machine identification (`recognize-machine.md` + `brand`/`weightType`/`setupNotes` metadata sent to Gemini) so different physical stations for the same muscle (e.g. Standing Triceps vs. Seated Triceps Extension) stay separate, and added a 1-tap **Wrong machine?** escape hatch on the match banner (preserving the captured photo and detected stack pin weight).
 
 ---
 
