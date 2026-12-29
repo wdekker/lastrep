@@ -42,6 +42,8 @@ Following user review of the initial prototype, LastRep (formerly Fitboy) was st
 - [x] Gym field-test fixes (2026-12-25):
   - Kept the live rest timer running continuously across machine transitions (`sessionLastWorkingSetMs` + deduplicated rest-complete notification in `TrainPage.tsx` / `ActiveMachineCard.tsx`).
   - Hardened machine identification (`recognize-machine.md` + `brand`/`weightType`/`setupNotes` metadata sent to Gemini) so different physical stations for the same muscle (e.g. Standing Triceps vs. Seated Triceps Extension) stay separate, and added a 1-tap **Wrong machine?** escape hatch on the match banner (preserving the captured photo and detected stack pin weight).
+- [x] Immediate on-screen registered machine selection (2026-12-29):
+  - Added `src/components/train/RegisteredMachineList.tsx` showing existing registered machines directly on screen for 1-tap selection (both for the first machine and under **Next machine**), sorted by most recently used with `Today / All` day filtering, search when 7+ machines exist, last weight / brand / setup metadata, and compact **Take Machine Photo** / **Type new name** secondary actions.
 
 ---
 

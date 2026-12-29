@@ -294,7 +294,82 @@ describe('TrainPage', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /Standing Triceps/i }),
+      screen.queryByText(/Other Machines This Session/i),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Standing Triceps.*Switch/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows registered machines immediately on screen for 1-tap selection without a photo', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('lastrep_gemini_api_key', 'AIzaTestKey123');
+
+    const outerThigh: Machine = {
+      id: 'mach_outer',
+      gymId: gym.id,
+      name: 'Outer Thigh',
+      brand: 'Precor',
+      workoutDay: 'lower',
+      muscleGroups: ['glutes'],
+      weightType: 'pin_stack',
+      weightStep: 5,
+      defaultWeight: 35,
+      minReps: 12,
+      maxReps: 15,
+      targetSets: 3,
+      formCues: [],
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    };
+    const gluteExtension: Machine = {
+      id: 'mach_glute',
+      gymId: gym.id,
+      name: 'Glute Extension',
+      brand: 'Precor',
+      workoutDay: 'lower',
+      muscleGroups: ['glutes'],
+      weightType: 'pin_stack',
+      weightStep: 5,
+      defaultWeight: 40,
+      minReps: 10,
+      maxReps: 12,
+      targetSets: 3,
+      formCues: [],
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    };
+
+    render(
+      <StatefulTrainHarness initialMachines={[outerThigh, gluteExtension]} />,
+    );
+
+    // Both registered machines appear immediately without opening manual picker
+    expect(screen.getByText('Select a machine')).toBeInTheDocument();
+    const outerBtn = screen.getByRole('button', { name: /Outer Thigh/i });
+    expect(outerBtn).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Glute Extension/i }),
+    ).toBeInTheDocument();
+
+    // 1-tap straight into Outer Thigh
+    await user.click(outerBtn);
+    expect(
+      await screen.findByRole('heading', { name: 'Outer Thigh' }),
+    ).toBeInTheDocument();
+
+    // Glute Extension stays immediately selectable under Next machine (Outer Thigh excluded)
+    expect(screen.getByText('Next machine')).toBeInTheDocument();
+    const nextGluteBtn = screen.getByRole('button', {
+      name: /Glute Extension/i,
+    });
+    expect(
+      screen.queryByRole('button', { name: /Outer Thigh.*Precor/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(nextGluteBtn);
+    expect(
+      await screen.findByRole('heading', { name: 'Glute Extension' }),
+    ).toBeInTheDocument();
   });
 });

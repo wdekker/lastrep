@@ -16,6 +16,10 @@ import {
 } from '../components/train/IdleTrainView';
 import { MachineScanCard } from '../components/train/MachineScanCard';
 import { ManualMachinePicker } from '../components/train/ManualMachinePicker';
+import {
+  RegisteredMachineList,
+  type MachineUsageInfo,
+} from '../components/train/RegisteredMachineList';
 import { createId } from '../db/database';
 import { trackEvent } from '../services/analytics';
 import {
@@ -178,6 +182,28 @@ export function TrainPage({
     () => new Map(machines.map((m) => [m.id, m])),
     [machines],
   );
+  const usageByMachineId = useMemo(() => {
+    const map = new Map<string, MachineUsageInfo>();
+    for (const w of completedWorkouts) {
+      const completedMs = w.completedAt ? Date.parse(w.completedAt) : 0;
+      if (!Number.isFinite(completedMs) || completedMs <= 0) continue;
+      for (const ex of w.exercises) {
+        const working = ex.sets.filter((s) => !s.isWarmup);
+        const maxWeight =
+          working.length > 0
+            ? Math.max(...working.map((s) => s.weight))
+            : undefined;
+        const existing = map.get(ex.machineId);
+        if (!existing || completedMs > existing.lastUsedMs) {
+          map.set(ex.machineId, {
+            lastUsedMs: completedMs,
+            lastWeight: maxWeight,
+          });
+        }
+      }
+    }
+    return map;
+  }, [completedWorkouts]);
 
   const currentExercise: ExerciseLog | undefined = activeWorkout
     ? (focusedExerciseId
@@ -793,6 +819,12 @@ export function TrainPage({
   const otherExercises = activeWorkout.exercises.filter(
     (e) => e.id !== currentExercise?.id,
   );
+  const sessionMachineIds = new Set(
+    activeWorkout.exercises.map((e) => e.machineId),
+  );
+  const availableNextMachines = activeMachines.filter(
+    (m) => !sessionMachineIds.has(m.id),
+  );
 
   return (
     <div className="space-y-4 px-4 pb-36 pt-safe">
@@ -865,8 +897,26 @@ export function TrainPage({
         />
       )}
 
-      {!currentExercise && !identifying && !manualMode && (
-        <section className="space-y-4 rounded-3xl border border-border bg-surface p-6 text-center shadow-sm">
+      {!currentExercise &&
+        !identifying &&
+        !manualMode &&
+        (activeMachines.length > 0 ? (
+          <RegisteredMachineList
+            title="Select a machine"
+            subtitle="Tap a registered station to start immediately, or scan a new one."
+            machines={activeMachines}
+            workoutDay={activeWorkout.workoutDay}
+            usageByMachineId={usageByMachineId}
+            unit={profile.unit}
+            hasGeminiKey={hasGeminiKey}
+            onSelectMachine={(m) => void activateMachineInSession(m, 'manual')}
+            onTakePhoto={() => cameraInputRef.current?.click()}
+            onPickGallery={() => galleryInputRef.current?.click()}
+            onTypeNew={() => setManualMode(true)}
+            onOpenSettings={onOpenSettings}
+          />
+        ) : (
+          <section className="space-y-4 rounded-3xl border border-border bg-surface p-6 text-center shadow-sm">
           <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-accent/15 text-accent">
             <Camera className="h-9 w-9" />
           </div>
@@ -942,7 +992,7 @@ export function TrainPage({
             </div>
           )}
         </section>
-      )}
+        ))}
 
       {currentExercise && currentMachine && !identifying && !manualMode && (
         <>
@@ -1040,58 +1090,77 @@ export function TrainPage({
             onRefreshAiTips={() => enrichMachineTipsWithAi(currentMachine)}
           />
 
-          {/* NEXT MACHINE LOOP BUTTON */}
-          <div className="space-y-2">
-            {hasGeminiKey ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-accent/50 bg-accent/15 text-sm font-extrabold text-accent shadow-sm active:scale-[0.98]"
-                >
-                  <Camera className="h-5 w-5" />
-                  Next Machine — Take Photo
-                </button>
-                <div className="flex items-center justify-center gap-3 text-[11px] font-semibold text-muted">
+          {/* NEXT MACHINE LOOP */}
+          {availableNextMachines.length > 0 ? (
+            <RegisteredMachineList
+              title="Next machine"
+              subtitle="Tap your next registered machine or take a photo for a new one."
+              machines={availableNextMachines}
+              workoutDay={activeWorkout.workoutDay}
+              usageByMachineId={usageByMachineId}
+              unit={profile.unit}
+              hasGeminiKey={hasGeminiKey}
+              onSelectMachine={(m) =>
+                void activateMachineInSession(m, 'manual')
+              }
+              onTakePhoto={() => cameraInputRef.current?.click()}
+              onPickGallery={() => galleryInputRef.current?.click()}
+              onTypeNew={() => setManualMode(true)}
+              onOpenSettings={onOpenSettings}
+            />
+          ) : (
+            <div className="space-y-2">
+              {hasGeminiKey ? (
+                <>
                   <button
                     type="button"
-                    onClick={() => galleryInputRef.current?.click()}
-                    className="hover:text-fg"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-accent/50 bg-accent/15 text-sm font-extrabold text-accent shadow-sm active:scale-[0.98]"
                   >
-                    Choose photo
+                    <Camera className="h-5 w-5" />
+                    Next Machine — Take Photo
                   </button>
-                  <span>·</span>
+                  <div className="flex items-center justify-center gap-3 text-[11px] font-semibold text-muted">
+                    <button
+                      type="button"
+                      onClick={() => galleryInputRef.current?.click()}
+                      className="hover:text-fg"
+                    >
+                      Choose photo
+                    </button>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => setManualMode(true)}
+                      className="hover:text-fg"
+                    >
+                      Pick / type next machine
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
                   <button
                     type="button"
-                    onClick={() => setManualMode(true)}
-                    className="hover:text-fg"
+                    onClick={onOpenSettings}
+                    className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-warn/40 bg-warn/10 text-sm font-extrabold text-warn shadow-sm active:scale-[0.98]"
                   >
-                    Pick / type next machine
+                    <KeyRound className="h-4 w-4" />
+                    Add Gemini Key to Scan Next Machine
                   </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl border border-warn/40 bg-warn/10 text-sm font-extrabold text-warn shadow-sm active:scale-[0.98]"
-                >
-                  <KeyRound className="h-4 w-4" />
-                  Add Gemini Key to Scan Next Machine
-                </button>
-                <div className="flex items-center justify-center text-[11px] font-semibold text-muted">
-                  <button
-                    type="button"
-                    onClick={() => setManualMode(true)}
-                    className="hover:text-fg"
-                  >
-                    Pick / type next machine
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+                  <div className="flex items-center justify-center text-[11px] font-semibold text-muted">
+                    <button
+                      type="button"
+                      onClick={() => setManualMode(true)}
+                      className="hover:text-fg"
+                    >
+                      Pick / type next machine
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Other Machines This Session (Superset switching) */}
           {otherExercises.length > 0 && (
