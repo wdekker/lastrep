@@ -26,7 +26,7 @@ export function MachineScanCard({
   }, [startedAtMs]);
 
   return (
-    <div className="space-y-3 rounded-3xl border border-accent/40 bg-surface p-5 text-center">
+    <div className="space-y-3 rounded-[20px] bg-surface p-5 text-center">
       {photoThumb && (
         <img
           src={photoThumb}
@@ -46,7 +46,7 @@ export function MachineScanCard({
         </div>
       )}
       {statusSteps.length > 0 && (
-        <ul className="mx-auto max-w-xs space-y-1 rounded-2xl border border-border bg-surface-2/70 p-2.5 text-left font-mono text-[11px] text-muted">
+        <ul className="mx-auto max-w-xs space-y-1 rounded-2xl bg-surface-2/70 p-2.5 text-left font-mono text-[11px] text-muted">
           {statusSteps.map((stepMsg, idx) => (
             <li
               key={`${stepMsg}-${idx}`}
@@ -62,7 +62,7 @@ export function MachineScanCard({
       <button
         type="button"
         onClick={onCancelToManual}
-        className="inline-flex h-10 items-center justify-center rounded-xl border border-border bg-surface-2 px-4 text-xs font-bold text-fg active:scale-95"
+        className="inline-flex h-10 items-center justify-center rounded-full bg-surface-2 px-5 text-xs font-semibold text-fg active:scale-95"
       >
         Type name instead
       </button>

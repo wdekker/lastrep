@@ -18,7 +18,7 @@
   --fb-bg: #f6f8fb;
   --fb-surface: #ffffff;
   --fb-surface-2: #edf2f7;
-  --fb-border: #dce3ee;
+  --fb-border: rgba(15, 23, 42, 0.08);
   --fb-fg: #0f172a;
   --fb-muted: #526075;
   --fb-accent: #0891b2;
@@ -29,12 +29,12 @@
 }
 
 .dark {
-  --fb-bg: #090d16;
-  --fb-surface: #121927;
-  --fb-surface-2: #1b2436;
-  --fb-border: #263249;
+  --fb-bg: #0b0f17;
+  --fb-surface: #141a26;
+  --fb-surface-2: #1b2332;
+  --fb-border: rgba(255, 255, 255, 0.08);
   --fb-fg: #f1f5f9;
-  --fb-muted: #94a3b8;
+  --fb-muted: #8b9ab2;
   --fb-accent: #22d3ee;
   --fb-accent-fg: #06212a;
   --fb-success: #34d399;

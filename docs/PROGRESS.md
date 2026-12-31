@@ -2,7 +2,7 @@
 
 > Tracks completed milestones, design iterations, verification results, and next steps so work can be resumed cleanly in any session.
 >
-> **Last updated:** 2026-12-25
+> **Last updated:** 2026-12-31
 
 ---
 
@@ -44,6 +44,9 @@ Following user review of the initial prototype, LastRep (formerly Fitboy) was st
   - Hardened machine identification (`recognize-machine.md` + `brand`/`weightType`/`setupNotes` metadata sent to Gemini) so different physical stations for the same muscle (e.g. Standing Triceps vs. Seated Triceps Extension) stay separate, and added a 1-tap **Wrong machine?** escape hatch on the match banner (preserving the captured photo and detected stack pin weight).
 - [x] Immediate on-screen registered machine selection (2026-12-29):
   - Added `src/components/train/RegisteredMachineList.tsx` showing existing registered machines directly on screen for 1-tap selection (both for the first machine and under **Next machine**), sorted by most recently used with `Today / All` day filtering, search when 7+ machines exist, last weight / brand / setup metadata, and compact **Take Machine Photo** / **Type new name** secondary actions.
+- [x] Calm Focus UI redesign (2026-12-31):
+  - Applied **Option A — Calm Focus** across the entire app: refined dark navy tokens (`#0b0f17` / `#141a26` / `rgba(255,255,255,0.08)` hairlines in `src/index.css`), quiet borderless chrome in `BottomNav` & `ActiveSessionHeader`, open borderless `ActiveMachineCard` with large tactile tonal steppers + progressive-disclosure `Feel: Solid · OK` pill + slim rest pill + hairline set log, uncluttered `IdleTrainView` with weekly progress dots & underline split tabs, open hairline `RegisteredMachineList` with compact `Scan` pill, and calm tonal `HistoryPage` (typographic stat strip + `Read full review →` AI disclosure) & `SettingsPage`.
+  - Classic UI preserved at git tag `pre-calm-ui` and branch `backup/classic-ui` on `origin` for instant rollback.
 
 ---
 

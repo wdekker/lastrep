@@ -33,7 +33,7 @@ export function ManualMachinePicker({
   return (
     <form
       onSubmit={onSubmit}
-      className="space-y-3 rounded-3xl border border-border bg-surface p-4 shadow-lg"
+      className="space-y-4 rounded-[20px] bg-surface p-4"
     >
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-fg">Identify Machine</h2>
@@ -41,7 +41,7 @@ export function ManualMachinePicker({
           type="button"
           onClick={onClose}
           aria-label="Close manual picker"
-          className="text-muted hover:text-fg"
+          className="rounded-full p-1 text-muted hover:text-fg"
         >
           <X className="h-4 w-4" />
         </button>
@@ -56,34 +56,34 @@ export function ManualMachinePicker({
       )}
 
       {identifyError && (
-        <div className="space-y-1.5 rounded-xl bg-danger/10 px-3 py-2 text-xs text-danger">
+        <div className="space-y-1.5 rounded-2xl bg-danger/10 px-3.5 py-2.5 text-xs text-danger">
           <div className="flex items-start justify-between gap-2">
             <span>{identifyError}</span>
             {pendingAiImage && pendingPhotoThumb && (
               <button
                 type="button"
                 onClick={onRetryAi}
-                className="shrink-0 rounded-lg bg-danger/20 px-2.5 py-1 font-bold text-danger hover:bg-danger/30"
+                className="shrink-0 rounded-full bg-danger/20 px-2.5 py-1 font-bold text-danger"
               >
                 Retry
               </button>
             )}
           </div>
-          <p className="text-[10px] text-muted">
+          <p className="text-[11px] text-muted">
             Full scan details saved in Settings → Diagnostics.
           </p>
         </div>
       )}
 
       {!hasGeminiKey && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/70 px-3 py-2 text-[11px] text-muted">
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-surface-2 px-3.5 py-2.5 text-xs text-muted">
           <span>
             Add a free Gemini key in Settings for automatic photo recognition.
           </span>
           <button
             type="button"
             onClick={onOpenSettings}
-            className="shrink-0 font-bold text-accent"
+            className="shrink-0 font-semibold text-accent"
           >
             Settings
           </button>
@@ -92,7 +92,7 @@ export function ManualMachinePicker({
 
       {activeMachines.length > 0 && (
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold text-muted">
+          <div className="mb-2 text-[11px] font-medium text-muted">
             Your past machines:
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -101,7 +101,7 @@ export function ManualMachinePicker({
                 key={m.id}
                 type="button"
                 onClick={() => onPickMachine(m)}
-                className="rounded-full border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg hover:border-accent"
+                className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg hover:text-accent"
               >
                 {m.name}
               </button>
@@ -116,12 +116,12 @@ export function ManualMachinePicker({
           value={manualMachineName}
           onChange={(e) => onChangeName(e.target.value)}
           placeholder="Or type machine name (e.g. Chest Press)"
-          className="flex-1 rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+          className="flex-1 rounded-full bg-surface-2 px-4 py-2.5 text-sm text-fg placeholder:text-muted/60 focus:outline-none focus:ring-1 focus:ring-accent"
         />
         <button
           type="submit"
           disabled={!manualMachineName.trim()}
-          className="rounded-xl bg-accent px-4 text-xs font-bold text-accent-fg disabled:opacity-50"
+          className="rounded-full bg-accent px-5 text-xs font-bold text-accent-fg disabled:opacity-50"
         >
           Go
         </button>

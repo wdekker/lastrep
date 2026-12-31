@@ -151,6 +151,17 @@ describe('TrainPage', () => {
       screen.getByText(/Press knees outward smoothly/i),
     ).toBeInTheDocument();
 
+    // Progressive disclosure: Feel controls start collapsed and expand on tap
+    expect(
+      screen.queryByRole('button', { name: /^Easy$/i }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Feel: Solid · OK/i }));
+    expect(screen.getByRole('button', { name: /^Hard$/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Hard$/i }));
+    expect(
+      screen.getByRole('button', { name: /Feel: Hard · OK/i }),
+    ).toBeInTheDocument();
+
     // Start Set 1 timer and finish/record Set 1
     await user.click(
       screen.getByRole('button', { name: /Start Set 1 timer/i }),

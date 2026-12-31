@@ -916,10 +916,10 @@ export function TrainPage({
             onOpenSettings={onOpenSettings}
           />
         ) : (
-          <section className="space-y-4 rounded-3xl border border-border bg-surface p-6 text-center shadow-sm">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-accent/15 text-accent">
-            <Camera className="h-9 w-9" />
-          </div>
+          <section className="space-y-4 rounded-[20px] bg-surface p-6 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-accent/12 text-accent">
+              <Camera className="h-7 w-7" />
+            </div>
           <div>
             <h2 className="text-xl font-extrabold text-fg">
               Go to your first machine
@@ -997,12 +997,12 @@ export function TrainPage({
       {currentExercise && currentMachine && !identifying && !manualMode && (
         <>
           {aiBanner && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent/30 bg-accent/10 px-3.5 py-2 text-xs text-fg">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface px-3.5 py-2.5 text-xs text-fg">
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" />
-                <span>{aiBanner.text}</span>
+                <span className="truncate">{aiBanner.text}</span>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-2">
                 {!aiBanner.isNew &&
                   currentExercise.id === aiBanner.exerciseId &&
                   currentExercise.sets.length === 0 && (
@@ -1036,7 +1036,7 @@ export function TrainPage({
                         );
                         setManualMode(true);
                       }}
-                      className="rounded-lg border border-warn/40 bg-warn/15 px-2 py-1 text-[11px] font-bold text-warn active:scale-95"
+                      className="text-[11px] font-semibold text-warn active:scale-95"
                     >
                       Wrong machine?
                     </button>
@@ -1164,28 +1164,30 @@ export function TrainPage({
 
           {/* Other Machines This Session (Superset switching) */}
           {otherExercises.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+            <div className="pt-2">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
                 Other Machines This Session (tap to switch)
               </div>
-              {otherExercises.map((ex) => {
-                const ws = ex.sets.filter((s) => !s.isWarmup);
-                return (
-                  <button
-                    key={ex.id}
-                    type="button"
-                    onClick={() => setFocusedExerciseId(ex.id)}
-                    className="flex w-full items-center justify-between rounded-xl border border-border bg-surface/70 px-3.5 py-2.5 text-left text-xs transition hover:border-accent/60 active:scale-[0.99]"
-                  >
-                    <span className="font-semibold text-fg">
-                      {ex.machineNameSnapshot}
-                    </span>
-                    <span className="text-muted">
-                      {ws.length} set{ws.length === 1 ? '' : 's'} · Switch
-                    </span>
-                  </button>
-                );
-              })}
+              <div className="divide-y divide-border">
+                {otherExercises.map((ex) => {
+                  const ws = ex.sets.filter((s) => !s.isWarmup);
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      onClick={() => setFocusedExerciseId(ex.id)}
+                      className="flex w-full items-center justify-between py-3 text-left text-xs transition hover:text-accent active:scale-[0.99]"
+                    >
+                      <span className="font-semibold text-fg">
+                        {ex.machineNameSnapshot}
+                      </span>
+                      <span className="tabular-nums text-muted">
+                        {ws.length} set{ws.length === 1 ? '' : 's'} · Switch
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </>

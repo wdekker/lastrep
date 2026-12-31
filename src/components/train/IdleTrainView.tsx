@@ -1,13 +1,5 @@
 import { useState } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Flame,
-  MapPin,
-  Play,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { CheckCircle2, MapPin, X } from 'lucide-react';
 import type { WeeklyCoachOverview } from '../../coaching/engine';
 import { distanceInMeters, getCurrentPosition } from '../../services/location';
 import {
@@ -19,7 +11,6 @@ import {
   type WorkoutDay,
   type WorkoutSession,
 } from '../../types/models';
-import { LastRepLogo } from '../LastRepLogo';
 import { formatDuration } from './formatters';
 
 export interface FinishedWorkoutSummary {
@@ -44,6 +35,12 @@ interface IdleTrainViewProps {
   ) => Promise<void>;
 }
 
+const READINESS_LABELS = {
+  fresh: 'Fresh',
+  normal: 'Normal',
+  tired: 'Tired',
+} as const;
+
 export function IdleTrainView({
   profile,
   gym,
@@ -55,8 +52,10 @@ export function IdleTrainView({
   const [manualDayOverride, setManualDayOverride] =
     useState<WorkoutDay | null>(null);
   const [selectedReadiness, setSelectedReadiness] = useState<
-    WorkoutSession['readiness']
+    NonNullable<WorkoutSession['readiness']>
   >('normal');
+  const [readinessOpen, setReadinessOpen] = useState(false);
+  const [careDetailsOpen, setCareDetailsOpen] = useState(false);
   const [nearGymMsg, setNearGymMsg] = useState<string | null>(null);
   const [checkingNearGym, setCheckingNearGym] = useState(false);
 
@@ -70,43 +69,59 @@ export function IdleTrainView({
   const selectedDayOption =
     splitConfig.days.find((d) => d.id === selectedDay) ?? splitConfig.days[0];
 
-  const progressPct = Math.min(
-    100,
-    Math.round(
-      (overview.thisWeekSessions / Math.max(1, overview.weeklyGoal)) * 100,
-    ),
+  const hasCareNotes = Boolean(
+    overview.armOverloadWarning ||
+      overview.deloadRecommended ||
+      overview.recentPainAlerts.length > 0,
   );
+  const shortCareWhisper = overview.armOverloadWarning
+    ? `Arm load high (${overview.weeklyArmSets} sets) · lighter today`
+    : overview.deloadRecommended
+      ? `${overview.consecutiveTrainingWeeks} weeks straight · deload suggested`
+      : overview.recentPainAlerts[0]
+        ? `Watching ${JOINT_AREA_LABELS[overview.recentPainAlerts[0].joint].toLowerCase()} on ${overview.recentPainAlerts[0].machineName}`
+        : '';
+
+  const goalDots = Math.min(Math.max(overview.weeklyGoal, 1), 7);
 
   return (
-    <div className="space-y-5 px-4 pb-28 pt-safe">
-      <header className="flex items-center justify-between pt-4">
-        <div className="flex items-center gap-3">
-          <LastRepLogo size="md" />
-          <div>
-            <p className="text-xs font-medium text-muted">
-              LastRep · {gym?.name ?? 'My Gym'}
-            </p>
-            <h1 className="text-xl font-extrabold tracking-tight text-fg">
-              Hey, {profile.displayName}
-            </h1>
-          </div>
+    <div className="flex min-h-[calc(100dvh-5rem)] flex-col px-5 pb-28 pt-safe">
+      {/* Quiet Header with Weekly Progress Dots */}
+      <header className="flex items-center justify-between pt-5 pb-2">
+        <div>
+          <p className="text-xs font-medium text-muted">
+            {gym?.name ?? 'LastRep'}
+          </p>
+          <h1 className="text-xl font-bold tracking-tight text-fg">
+            Hey, {profile.displayName}
+          </h1>
         </div>
-        <div className="flex items-center gap-1.5 rounded-2xl border border-border bg-surface px-3 py-2">
-          <Flame
-            className={`h-4 w-4 ${
-              overview.weeklyStreak > 0 ? 'text-warn' : 'text-muted'
-            }`}
-          />
-          <span className="text-xs font-bold text-fg">
-            {overview.thisWeekSessions}/{overview.weeklyGoal} wk
+        <div className="flex flex-col items-end gap-1.5">
+          <div
+            className="flex items-center gap-1.5"
+            aria-label={`${overview.thisWeekSessions} of ${overview.weeklyGoal} workouts this week`}
+          >
+            {Array.from({ length: goalDots }).map((_, idx) => (
+              <span
+                key={idx}
+                className={`h-2 w-2 rounded-full ${
+                  idx < overview.thisWeekSessions ? 'bg-accent' : 'bg-surface-2'
+                }`}
+              />
+            ))}
+          </div>
+          <span className="text-[11px] text-muted">
+            {overview.thisWeekSessions}/{overview.weeklyGoal} this week
+            {overview.weeklyStreak > 0 ? ` · ${overview.weeklyStreak}w` : ''}
           </span>
         </div>
       </header>
 
+      {/* Subtle Near-Gym GPS Check (only if gym location saved) */}
       {gym?.lat != null && gym?.lng != null && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2 text-xs">
-          <span className="text-muted">
-            {nearGymMsg ?? `Check distance to ${gym.name}`}
+        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
+          <span className="truncate">
+            {nearGymMsg ?? `Saved location: ${gym.name}`}
           </span>
           <button
             type="button"
@@ -133,19 +148,20 @@ export function IdleTrainView({
                 setCheckingNearGym(false);
               }
             }}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-accent/15 px-2.5 py-1 text-[11px] font-bold text-accent disabled:opacity-60"
+            className="inline-flex shrink-0 items-center gap-1 font-medium text-accent disabled:opacity-60"
           >
-            <MapPin className="h-3 w-3" />
+            <MapPin className="h-3.5 w-3.5" />
             {checkingNearGym ? 'Checking…' : `Near ${gym.name}?`}
           </button>
         </div>
       )}
 
+      {/* Session Complete Summary (Calm borderless tonal card) */}
       {lastFinishedSummary && (
-        <div className="rounded-3xl border border-success/40 bg-success/10 p-4">
+        <div className="mt-4 rounded-[20px] bg-surface p-4">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-bold text-success">
-              <CheckCircle2 className="h-5 w-5" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-success">
+              <CheckCircle2 className="h-4 w-4" />
               <span>
                 {getWorkoutDayLabel(lastFinishedSummary.workoutDay)} Training
                 Complete!
@@ -160,27 +176,27 @@ export function IdleTrainView({
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-surface/80 p-2">
-              <div className="font-mono text-sm font-bold text-fg">
+          <div className="mt-3 flex items-baseline justify-between gap-2 border-t border-border pt-3 text-center">
+            <div>
+              <div className="font-mono text-base font-bold tabular-nums text-fg">
                 {formatDuration(lastFinishedSummary.activeDurationSeconds)}
               </div>
-              <div className="text-[10px] text-muted">Active Time</div>
+              <div className="text-[11px] text-muted">Active</div>
             </div>
-            <div className="rounded-xl bg-surface/80 p-2">
-              <div className="font-mono text-sm font-bold text-fg">
+            <div>
+              <div className="font-mono text-base font-bold tabular-nums text-fg">
                 {lastFinishedSummary.machinesCount} ·{' '}
                 {lastFinishedSummary.workingSets}s
               </div>
-              <div className="text-[10px] text-muted">Machines · Sets</div>
+              <div className="text-[11px] text-muted">Machines · Sets</div>
             </div>
-            <div className="rounded-xl bg-surface/80 p-2">
-              <div className="font-mono text-sm font-bold text-fg">
+            <div>
+              <div className="font-mono text-base font-bold tabular-nums text-fg">
                 {lastFinishedSummary.avgRestSeconds
                   ? formatDuration(lastFinishedSummary.avgRestSeconds)
                   : '—'}
               </div>
-              <div className="text-[10px] text-muted">Avg Rest</div>
+              <div className="text-[11px] text-muted">Avg Rest</div>
             </div>
           </div>
           {lastFinishedSummary.totalPauseSeconds > 0 && (
@@ -192,122 +208,139 @@ export function IdleTrainView({
         </div>
       )}
 
-      <section className="rounded-3xl border border-border bg-gradient-to-b from-accent/15 via-surface to-surface p-6 text-center shadow-lg">
+      {/* Open Borderless Start Training Hero */}
+      <section className="my-auto py-10 text-center">
         {splitConfig.days.length > 1 && (
-          <div className="mx-auto inline-flex flex-wrap justify-center rounded-xl border border-border bg-surface-2 p-1 text-xs font-bold">
-            {splitConfig.days.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => setManualDayOverride(d.id)}
-                className={`rounded-lg px-3.5 py-1.5 transition-colors ${
-                  selectedDay === d.id
-                    ? 'bg-accent text-accent-fg'
-                    : 'text-muted hover:text-fg'
-                }`}
-              >
-                {d.label}
-              </button>
-            ))}
+          <div className="inline-flex gap-6 border-b border-border">
+            {splitConfig.days.map((d) => {
+              const active = selectedDay === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => setManualDayOverride(d.id)}
+                  className={`-mb-px border-b-2 pb-2 text-sm font-semibold transition-colors ${
+                    active
+                      ? 'border-accent text-fg'
+                      : 'border-transparent text-muted hover:text-fg'
+                  }`}
+                >
+                  {d.label}
+                </button>
+              );
+            })}
           </div>
         )}
 
-        <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-fg">
+        <h2 className="mt-6 text-4xl font-bold tracking-tight text-fg">
           {selectedDayOption.label}
         </h2>
-        <p className="mt-1 text-xs text-muted">{selectedDayOption.subtitle}</p>
+        <p className="mt-1.5 text-sm text-muted">{selectedDayOption.subtitle}</p>
 
-        <div className="mt-4 flex items-center justify-center gap-1.5">
-          {(
-            [
-              { id: 'fresh', label: 'Fresh' },
-              { id: 'normal', label: 'Normal' },
-              { id: 'tired', label: 'Tired' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setSelectedReadiness(opt.id)}
-              className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
-                selectedReadiness === opt.id
-                  ? 'border-accent bg-accent/15 text-accent'
-                  : 'border-border bg-surface-2 text-muted hover:text-fg'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setManualDayOverride(null);
-            void onStartTraining(selectedDay, false, selectedReadiness);
-          }}
-          className="mt-5 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-accent text-base font-extrabold text-accent-fg shadow-lg transition active:scale-[0.98]"
-        >
-          <Play className="h-5 w-5 fill-current" />
-          Start Training
-        </button>
-
-        {overview.deloadRecommended && (
+        {/* Quiet Readiness Disclosure Pill */}
+        <div className="mt-5 flex flex-col items-center gap-2">
           <button
             type="button"
-            onClick={() =>
-              onStartTraining(selectedDay, true, selectedReadiness)
-            }
-            className="mt-2.5 flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-warn/40 bg-warn/10 text-xs font-bold text-warn active:scale-[0.98]"
+            onClick={() => setReadinessOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-surface px-4 py-1.5 text-xs text-muted hover:text-fg"
           >
-            <Sparkles className="h-4 w-4" />
-            Start Recovery Deload (~80%)
+            <span>
+              Feeling{' '}
+              <strong className="font-semibold text-fg">
+                {READINESS_LABELS[selectedReadiness]}
+              </strong>
+            </span>
+            <span>{readinessOpen ? '▴' : '▾'}</span>
           </button>
-        )}
 
-        <p className="mt-4 text-[11px] text-muted">
-          Walk to your first machine, snap a photo, and LastRep guides your
-          weight &amp; reps.
-        </p>
+          {readinessOpen && (
+            <div className="inline-flex gap-1 rounded-full bg-surface p-1">
+              {(
+                [
+                  { id: 'fresh', label: 'Fresh' },
+                  { id: 'normal', label: 'Normal' },
+                  { id: 'tired', label: 'Tired' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedReadiness(opt.id);
+                    setReadinessOpen(false);
+                  }}
+                  className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-colors ${
+                    selectedReadiness === opt.id
+                      ? 'bg-surface-2 text-fg'
+                      : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Single Focal CTA */}
+        <div className="mt-8 space-y-3">
+          <button
+            type="button"
+            onClick={() => {
+              setManualDayOverride(null);
+              void onStartTraining(selectedDay, false, selectedReadiness);
+            }}
+            className="flex h-14 w-full items-center justify-center rounded-[20px] bg-accent text-base font-bold text-accent-fg transition active:scale-[0.98]"
+          >
+            Start Training
+          </button>
+
+          {overview.deloadRecommended && (
+            <button
+              type="button"
+              onClick={() =>
+                onStartTraining(selectedDay, true, selectedReadiness)
+              }
+              className="text-xs font-medium text-muted hover:text-warn"
+            >
+              or start a recovery deload (~80%)
+            </button>
+          )}
+        </div>
       </section>
 
-      <div className="rounded-2xl border border-border bg-surface px-4 py-3">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-fg">Weekly Goal</span>
-          <span className="text-muted">
-            {overview.thisWeekSessions} of {overview.weeklyGoal} workouts
-            {overview.weeklyStreak > 0 ? ` · ${overview.weeklyStreak}w streak` : ''}
-          </span>
-        </div>
-        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-          <div
-            className="h-full rounded-full bg-accent transition-all"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-      </div>
-
-      {(overview.armOverloadWarning ||
-        overview.deloadRecommended ||
-        overview.recentPainAlerts.length > 0) && (
-        <div className="space-y-2 rounded-2xl border border-warn/35 bg-warn/10 p-3.5 text-xs text-fg">
-          <div className="flex items-center gap-1.5 font-bold text-warn">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            Coach Care Note
+      {/* Quiet Single-Line Coach Care Whisper */}
+      {hasCareNotes && (
+        <div className="border-t border-border pt-3 text-xs">
+          <div className="flex items-center justify-between gap-2 text-muted">
+            <span className="truncate">{shortCareWhisper}</span>
+            <button
+              type="button"
+              onClick={() => setCareDetailsOpen((v) => !v)}
+              className="shrink-0 font-semibold text-fg hover:text-accent"
+            >
+              {careDetailsOpen ? 'Hide' : 'Details'}
+            </button>
           </div>
-          {overview.armOverloadWarning && (
-            <p className="text-fg/90">{overview.armOverloadWarning}</p>
-          )}
-          {overview.deloadRecommended && overview.deloadReason && (
-            <p className="text-fg/90">{overview.deloadReason}</p>
-          )}
-          {overview.recentPainAlerts[0] && (
-            <p className="text-fg/90">
-              Recent {overview.recentPainAlerts[0].level}{' '}
-              {JOINT_AREA_LABELS[overview.recentPainAlerts[0].joint]} note on{' '}
-              <strong>{overview.recentPainAlerts[0].machineName}</strong> —
-              LastRep will adjust weight automatically.
-            </p>
+          {careDetailsOpen && (
+            <div className="mt-2 space-y-1.5 rounded-[20px] bg-surface p-3.5 text-xs text-muted">
+              {overview.armOverloadWarning && (
+                <p>{overview.armOverloadWarning}</p>
+              )}
+              {overview.deloadRecommended && overview.deloadReason && (
+                <p>{overview.deloadReason}</p>
+              )}
+              {overview.recentPainAlerts[0] && (
+                <p>
+                  Recent {overview.recentPainAlerts[0].level}{' '}
+                  {JOINT_AREA_LABELS[overview.recentPainAlerts[0].joint]} note on{' '}
+                  <strong className="text-fg">
+                    {overview.recentPainAlerts[0].machineName}
+                  </strong>{' '}
+                  — LastRep will adjust weight automatically.
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}

@@ -221,7 +221,7 @@ export function SettingsPage({
       </header>
 
       {/* Profile & Gym */}
-      <section className="space-y-3 rounded-3xl border border-border bg-surface p-4">
+      <section className="space-y-3 rounded-[20px] bg-surface p-4">
         <h2 className="text-sm font-bold text-fg">Profile & Home Gym</h2>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -255,7 +255,7 @@ export function SettingsPage({
         <div className="grid grid-cols-3 gap-2">
           <div>
             <span className="mb-1 block text-xs text-muted">Unit</span>
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-2 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1">
               {(['kg', 'lb'] as WeightUnit[]).map((u) => (
                 <button
                   key={u}
@@ -311,7 +311,7 @@ export function SettingsPage({
         {/* Workout Split */}
         <div>
           <span className="mb-1 block text-xs text-muted">Workout Split</span>
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface-2 p-1">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-surface-2 p-1">
             {(Object.keys(SPLIT_CONFIGS) as SplitType[]).map((s) => {
               const active = (profile.splitType ?? 'upper_lower') === s;
               return (
@@ -339,7 +339,7 @@ export function SettingsPage({
         </div>
 
         {/* Save Gym GPS */}
-        <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-border bg-surface-2/60 p-3">
+        <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl bg-surface-2/60 p-3">
           <div className="text-xs">
             <div className="font-semibold text-fg">
               Rest Complete Sound Chime
@@ -359,7 +359,7 @@ export function SettingsPage({
         </label>
 
         {gym && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface-2/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-2/60 p-3">
             <div className="text-xs">
               <div className="font-semibold text-fg">
                 Near-Gym Check-In Location
@@ -412,9 +412,9 @@ export function SettingsPage({
       </section>
 
       {/* Theme */}
-      <section className="space-y-2.5 rounded-3xl border border-border bg-surface p-4">
+      <section className="space-y-2.5 rounded-[20px] bg-surface p-4">
         <h2 className="text-sm font-bold text-fg">Appearance</h2>
-        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border bg-surface-2 p-1">
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-surface-2 p-1">
           {(
             [
               { id: 'dark', label: 'Dark Gym', icon: Moon },
@@ -447,7 +447,7 @@ export function SettingsPage({
       </section>
 
       {/* AI Machine Recognition (BYOK Gemini) */}
-      <section className="space-y-2.5 rounded-3xl border border-border bg-surface p-4">
+      <section className="space-y-2.5 rounded-[20px] bg-surface p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-accent" />
@@ -477,7 +477,7 @@ export function SettingsPage({
           (never exported in backups).
         </p>
 
-        <div className="space-y-2 rounded-2xl border border-border bg-surface-2/60 p-3 text-xs text-muted">
+        <div className="space-y-2 rounded-2xl bg-surface-2/60 p-3 text-xs text-muted">
           <div className="font-semibold text-fg">
             How to get a free key (takes ~30 seconds):
           </div>
@@ -560,7 +560,7 @@ export function SettingsPage({
       </section>
 
       {/* Simple File Sync & Google Drive */}
-      <section className="space-y-3 rounded-3xl border border-border bg-surface p-4">
+      <section className="space-y-3 rounded-[20px] bg-surface p-4">
         <div className="flex items-center gap-2">
           <Cloud className="h-4 w-4 text-accent" />
           <h2 className="text-sm font-bold text-fg">
@@ -639,7 +639,7 @@ export function SettingsPage({
         </div>
 
         {/* Google Drive Sync */}
-        <div className="space-y-2 rounded-2xl border border-border bg-surface-2/50 p-3">
+        <div className="space-y-2 rounded-2xl bg-surface-2/50 p-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-fg">Google Drive File Sync</span>
             {driveMeta.lastSyncedAt && (
@@ -720,7 +720,7 @@ export function SettingsPage({
       </section>
 
       {/* Diagnostics Log Card */}
-      <section className="space-y-2.5 rounded-3xl border border-border bg-surface p-4">
+      <section className="space-y-2.5 rounded-[20px] bg-surface p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Bug className="h-4 w-4 text-accent" />

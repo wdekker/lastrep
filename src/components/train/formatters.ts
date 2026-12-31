@@ -35,3 +35,20 @@ export function coachTone(status: MachineCoachRecommendation['status']): string 
       return 'border-accent/40 bg-accent/10 text-accent';
   }
 }
+
+export function coachTextTone(
+  status: MachineCoachRecommendation['status'],
+): string {
+  switch (status) {
+    case 'progress':
+      return 'text-success';
+    case 'caution':
+      return 'text-danger';
+    case 'hold':
+    case 'ramp':
+    case 'deload':
+      return 'text-warn';
+    default:
+      return 'text-accent';
+  }
+}
